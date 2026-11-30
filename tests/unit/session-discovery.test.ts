@@ -334,6 +334,72 @@ it("revokes editing on disconnect and restores only the selected history", async
   f.disconnect();
 });
 
+it.each(["thread/closed", "thread/status/changed"] as const)(
+  "waits for %s before allowing a released thread to be activated again",
+  async (method) => {
+    const f = fixture();
+    f.connect();
+    f.request.mockResolvedValueOnce({ thread: thread("handoff") });
+    await f.sessions.activate("handoff");
+    f.request.mockResolvedValueOnce({ status: "unsubscribed" });
+    await f.sessions.releaseSession("handoff");
+    expect(f.request).toHaveBeenLastCalledWith("thread/unsubscribe", {
+      threadId: "handoff",
+    });
+    expect(f.sessions.getSnapshot().threadAccess.handoff).toBe("releasing");
+    await expect(f.sessions.activate("handoff")).rejects.toThrow(
+      "请等待释放完成",
+    );
+    expect(f.request.mock.calls.map(([name]) => name)).toEqual([
+      "thread/resume",
+      "thread/unsubscribe",
+    ]);
+
+    f.notify(
+      method === "thread/closed"
+        ? { method, params: { threadId: "handoff" } }
+        : {
+            method,
+            params: { threadId: "handoff", status: { type: "notLoaded" } },
+          },
+    );
+    expect(f.sessions.getSnapshot().threadAccess.handoff).toBe("released");
+    expect(f.sessions.getSnapshot().threads.handoff).toBeDefined();
+    f.request.mockResolvedValueOnce({ thread: thread("handoff") });
+    await f.sessions.activate("handoff");
+    expect(f.sessions.getSnapshot().threadAccess.handoff).toBe("editable");
+    f.disconnect();
+  },
+);
+
+it("preserves editable access when unsubscribe fails and refuses to release active work", async () => {
+  const f = fixture();
+  f.connect();
+  f.request.mockResolvedValueOnce({ thread: thread("handoff") });
+  await f.sessions.activate("handoff");
+  f.request.mockRejectedValueOnce(new Error("unsubscribe rejected"));
+  await expect(f.sessions.releaseSession("handoff")).rejects.toThrow(
+    "unsubscribe rejected",
+  );
+  expect(f.sessions.getSnapshot().threadAccess.handoff).toBe("editable");
+
+  f.notify({
+    method: "thread/status/changed",
+    params: {
+      threadId: "handoff",
+      status: { type: "active", activeFlags: [] },
+    },
+  });
+  await expect(f.sessions.releaseSession("handoff")).rejects.toThrow(
+    "会话忙碌",
+  );
+  expect(f.request.mock.calls.map(([name]) => name)).toEqual([
+    "thread/resume",
+    "thread/unsubscribe",
+  ]);
+  f.disconnect();
+});
+
 it("confirmed editing is invalidated by server closure and environment changes", async () => {
   const f = fixture();
   f.request.mockResolvedValue({ thread: thread("created") });
@@ -756,6 +822,7 @@ it("syncs unloaded paginated history after discovery advances metadata, and retr
           id: "answer",
           text: "external output",
           phase: null,
+          moderation: null,
           memoryCitation: null,
           delivery: null,
           questions: null,

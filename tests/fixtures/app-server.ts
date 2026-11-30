@@ -79,6 +79,7 @@ const agent = (
   id: randomUUID(),
   text,
   phase: "final_answer",
+  moderation: null,
   memoryCitation: null,
   delivery: null,
   questions: null,
@@ -317,6 +318,7 @@ export function createMockServer(options: MockOptions = {}) {
       forced_chatgpt_workspace_id: null,
       forced_login_method: null,
       web_search: null,
+      client_search_provider: null,
       tools: null,
       instructions: null,
       developer_instructions: null,
@@ -548,6 +550,7 @@ export function createMockServer(options: MockOptions = {}) {
           "account/usage/read",
           "feedback/save",
           "hooks/list",
+          "model/list",
         ].includes(method)
           ? { params: msg.params }
           : {}),
@@ -914,6 +917,24 @@ export function createMockServer(options: MockOptions = {}) {
         }
         if (method === "configRequirements/read")
           return reply(id, { requirements: null }, method);
+        if (method === "modelProvider/list")
+          return reply(
+            id,
+            {
+              data: [
+                {
+                  id: "mock",
+                  name: "Mock Provider",
+                  canEdit: false,
+                  baseUrl: null,
+                  settings: { type: "openai" },
+                },
+              ],
+              defaultProviderId: "mock",
+              canChangeDefault: false,
+            },
+            method,
+          );
         if (method === "mcpServerStatus/list")
           return reply(
             id,
@@ -1535,6 +1556,18 @@ export function createMockServer(options: MockOptions = {}) {
           return;
         }
         const t = get(p.threadId);
+        if (method === "thread/unsubscribe") {
+          reply(id, { status: "unsubscribed" }, method);
+          setTimeout(() => {
+            t.status = { type: "notLoaded" };
+            notify("thread/status/changed", {
+              threadId: t.id,
+              status: t.status,
+            });
+            notify("thread/closed", { threadId: t.id });
+          }, 1200);
+          return;
+        }
         if (method === "thread/goal/get")
           return reply(id, { goal: goals.get(t.id) ?? null }, method);
         if (method === "thread/goal/set") {
@@ -2293,6 +2326,7 @@ export function createMockServer(options: MockOptions = {}) {
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVSQAAAAASUVORK5CYII=";
               const mcp: Extract<ThreadItem, { type: "mcpToolCall" }> = {
                 type: "mcpToolCall",
+                environmentId: null,
                 id: randomUUID(),
                 server: "demo",
                 tool: "media-result",

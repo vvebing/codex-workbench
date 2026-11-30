@@ -230,6 +230,37 @@ async function menu(page: Page, name: string) {
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
+test("session handoff keeps the draft and history while releasing the session", async ({
+  page,
+}) => {
+  await openFirst(page);
+  const status = page.locator('[data-slot="composer-status"]');
+  const action = page.locator('[data-slot="composer-action"]');
+  await send(page, "先在工作台运行");
+  await completed(page);
+  await input(page).fill("释放后继续发送");
+  await menu(page, "释放会话");
+  await expect(status).toContainText("正在释放会话");
+  await expect(action).toBeDisabled();
+  await expect(input(page)).toHaveText("释放后继续发送");
+  await expect(page.getByText("先在工作台运行", { exact: true })).toBeVisible();
+  await expect(status).toContainText("已释放会话");
+  expect(
+    fixtureServer.requestLog.filter(({ method }) => method === "thread/resume"),
+  ).toHaveLength(1);
+  expect(
+    fixtureServer.requestLog.filter(
+      ({ method }) => method === "thread/unsubscribe",
+    ),
+  ).toHaveLength(1);
+  await expect(input(page)).toHaveText("释放后继续发送");
+  await action.click();
+  await completed(page);
+  expect(
+    fixtureServer.requestLog.filter(({ method }) => method === "thread/resume"),
+  ).toHaveLength(2);
+});
+
 test("connect form validates endpoint and keeps token out of persistent browser storage", async ({
   page,
 }) => {

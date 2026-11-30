@@ -87,6 +87,7 @@ it("deduplicates live questions with RPC, queued and acknowledged answers", () =
           id: "question",
           text: "问题",
           phase: null,
+          moderation: null,
           memoryCitation: null,
           delivery: null,
           questions: [{ title: "选择", options: null }],

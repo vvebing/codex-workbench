@@ -22,11 +22,13 @@ export function EnvironmentTools({
   connection,
   group,
   cwd,
+  threadId,
   onInsertApp,
 }: {
   connection: ConnectionStore;
   group: "configuration" | "integrations";
   cwd?: string;
+  threadId?: string;
   onInsertApp?: (app: { id: string; name: string }) => void;
 }) {
   useLocale();
@@ -36,6 +38,8 @@ export function EnvironmentTools({
     capabilities[method]?.state === "unsupported";
   const methods: Record<ToolSection, RpcMethod> = {
     mcp: "mcpServerStatus/list",
+    providers: "modelProvider/list",
+    providerModels: "model/list",
     config: "config/read",
     requirements: "configRequirements/read",
     skills: "skills/list",
@@ -45,8 +49,8 @@ export function EnvironmentTools({
     app: "app/read",
   };
   const store = useMemo(
-    () => new EnvironmentToolsStore(connection, cwd, session.epoch),
-    [connection, cwd, session.epoch],
+    () => new EnvironmentToolsStore(connection, cwd, session.epoch, threadId),
+    [connection, cwd, session.epoch, threadId],
   );
   const state = useStore(store);
   const [model, setModel] = useState("");
@@ -55,7 +59,8 @@ export function EnvironmentTools({
   useEffect(() => store.start(), [store]);
   const disabled = session.status !== "connected" || !!state.action;
   const panel = (key: ToolSection, title: string, children: ReactNode) => {
-    const configuration = key === "config" || key === "requirements";
+    const configuration =
+      key === "config" || key === "requirements" || key === "providers";
     if (configuration !== (group === "configuration")) return null;
     return (
       <SettingsSection
@@ -115,13 +120,23 @@ export function EnvironmentTools({
         <div className="space-y-2">
           {state.mcp.data?.data.map((server) => (
             <div
-              key={server.name}
-              className="space-y-1 border-b border-border py-3 last:border-b-0"
+              key={JSON.stringify([
+                server.name,
+                { environmentId: server.environmentId },
+              ])}
+              className="space-y-1 border-b border-border py-3 [overflow-wrap:anywhere] last:border-b-0"
             >
               <p>
                 {server.name} · {server.runtimeStatus ?? t("状态未知")} ·{" "}
                 {server.authStatus}
               </p>
+              {server.environmentId !== undefined && (
+                <p className="text-muted">
+                  {server.environmentId === null
+                    ? t("未限定注册环境")
+                    : t("注册环境：{{v0}}", { v0: server.environmentId })}
+                </p>
+              )}
               <p className="text-muted">
                 {Object.keys(server.tools).length} {t("个工具 ·")}{" "}
                 {server.httpOrigin ?? t("本地传输")}
@@ -133,7 +148,9 @@ export function EnvironmentTools({
                 size="sm"
                 variant="secondary"
                 disabled={disabled || unsupported("mcpServer/oauth/login")}
-                onClick={() => void store.login(server.name)}
+                onClick={() =>
+                  void store.login(server.name, server.environmentId)
+                }
               >
                 {t("OAuth 登录")}
               </Button>
@@ -157,9 +174,12 @@ export function EnvironmentTools({
             {t("重新加载 MCP 配置")}
           </Button>
           {state.oauth && (
-            <p>
+            <p className="[overflow-wrap:anywhere]">
               {t("在浏览器完成")}
-              {state.oauth.name} {t("登录：")}
+              {state.oauth.name}
+              {state.oauth.environmentId &&
+                ` (${state.oauth.environmentId})`}{" "}
+              {t("登录：")}
               <a
                 className="text-accent"
                 href={
@@ -173,12 +193,104 @@ export function EnvironmentTools({
               </a>
             </p>
           )}
-          {state.startup.map((message, index) => (
-            <p key={index} className="text-muted">
-              {message}
+          {state.startup.map((event, index) => (
+            <p key={index} className="text-muted [overflow-wrap:anywhere]">
+              {event.name}
+              {event.environmentId != null && ` (${event.environmentId})`}
+              {`: ${event.status}`}
+              {event.error && ` · ${event.error}`}
             </p>
           ))}
         </div>,
+      )}
+      {panel(
+        "providers",
+        t("模型提供方"),
+        state.providers.data && (
+          <div className="divide-y divide-border">
+            {state.providers.data.data.length === 0 && (
+              <p className="text-muted">
+                {t("当前环境没有已配置的模型提供方。")}
+              </p>
+            )}
+            {state.providers.data.data.map((provider) => {
+              const selected = state.modelProviderId === provider.id;
+              const catalog = selected ? state.providerModels : null;
+              const disabled =
+                session.status !== "connected" ||
+                state.providerModels.busy ||
+                unsupported("model/list");
+              return (
+                <div
+                  key={provider.id}
+                  className="space-y-2 py-3 [overflow-wrap:anywhere]"
+                >
+                  <p>
+                    <span className="font-medium">{provider.name}</span>
+                    {provider.id ===
+                      state.providers.data?.defaultProviderId && (
+                      <span className="text-muted"> · {t("默认提供方")}</span>
+                    )}
+                  </p>
+                  <p className="text-muted">
+                    {provider.id}
+                    {provider.baseUrl && ` · ${provider.baseUrl}`}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={disabled}
+                    onClick={() =>
+                      void store.load("providerModels", false, provider.id)
+                    }
+                  >
+                    {catalog?.busy
+                      ? t("加载中…")
+                      : catalog?.data
+                        ? t("刷新模型")
+                        : t("查看模型")}
+                  </Button>
+                  {catalog?.error && <ErrorNotice>{catalog.error}</ErrorNotice>}
+                  {catalog?.data && (
+                    <>
+                      {catalog.data.data.length === 0 ? (
+                        <p className="text-muted">
+                          {t("此提供方没有可用的模型。")}
+                        </p>
+                      ) : (
+                        <ul className="space-y-1">
+                          {catalog.data.data.map((model) => (
+                            <li key={model.id}>
+                              {model.displayName}
+                              {model.displayName !== model.id && (
+                                <span className="text-muted">
+                                  {" "}
+                                  · {model.id}
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {catalog.data.nextCursor && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={disabled}
+                          onClick={() =>
+                            void store.load("providerModels", true, provider.id)
+                          }
+                        >
+                          {t("更多模型")}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ),
       )}
       {group === "configuration" && (
         <SettingsSection

@@ -1,7 +1,7 @@
 import { t } from "../../lib/i18n";
 import type { Thread } from "../../generated/v2/Thread";
-import type { ThreadItem } from "../../generated/v2/ThreadItem";
 import type { UserInput } from "../../generated/v2/UserInput";
+import { agentMessageNotice, visibleAgentMessageText } from "./agent-message";
 
 function inputMarkdown(input: UserInput): string {
   switch (input.type) {
@@ -14,7 +14,9 @@ function inputMarkdown(input: UserInput): string {
     case "localImage":
       return t("[本地图片：{{value0}}]", { value0: input.path });
     case "audio":
-      return t("[音频]({{value0}})", { value0: input.url });
+      return "url" in input
+        ? t("[音频]({{value0}})", { value0: input.url })
+        : t("[音频：{{value0}}]", { value0: input.fileId });
     case "localAudio":
       return t("[本地音频：{{value0}}]", { value0: input.path });
     case "skill":
@@ -43,8 +45,15 @@ export function conversationMarkdown(thread: Thread): string {
             value0: item.content.map(inputMarkdown).join("\n\n"),
           }),
         );
-      else if (item.type === "agentMessage" && item.text.trim())
-        sections.push(t("## 助手\n\n{{value0}}", { value0: item.text }));
+      else if (item.type === "agentMessage") {
+        const text = visibleAgentMessageText(item);
+        const notice = agentMessageNotice(item);
+        const content = [text, notice]
+          .filter((part) => part?.trim())
+          .join("\n\n");
+        if (content)
+          sections.push(t("## 助手\n\n{{value0}}", { value0: content }));
+      }
     }
   }
   return sections.join("\n\n") + "\n";
@@ -52,15 +61,14 @@ export function conversationMarkdown(thread: Thread): string {
 export function finalSummary(thread: Thread): string | null {
   for (const turn of [...thread.turns].reverse()) {
     if (turn.status !== "completed") continue;
-    const messages = turn.items.filter(
-      (item): item is Extract<ThreadItem, { type: "agentMessage" }> =>
-        item.type === "agentMessage" && !!item.text.trim(),
-    );
-    const final = [...messages]
-      .reverse()
-      .find((item) => item.phase === "final_answer");
+    const messages = [...turn.items].reverse().flatMap((item) => {
+      if (item.type !== "agentMessage") return [];
+      const text = visibleAgentMessageText(item);
+      return text?.trim() ? [{ text, phase: item.phase }] : [];
+    });
+    const final = messages.find((item) => item.phase === "final_answer");
     if (final) return final.text;
-    const legacy = [...messages].reverse().find((item) => item.phase == null);
+    const legacy = messages.find((item) => item.phase == null);
     if (legacy) return legacy.text;
   }
   return null;

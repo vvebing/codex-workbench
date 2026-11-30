@@ -23,6 +23,7 @@ const question: QuestionMessage = {
   id: "question",
   text: "模型原文",
   phase: "commentary",
+  moderation: null,
   memoryCitation: null,
   delivery: null,
   questions: [{ title: "保留中文问题", options: ["甲", "乙"] }],

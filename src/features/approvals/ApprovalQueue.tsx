@@ -22,7 +22,7 @@ import {
 
 import { ShieldCheck } from "lucide-react";
 import { useRuntime } from "../../lib/runtime-context";
-import { requestThreadId } from "../requests/store";
+import { requestThreadId, validApprovalResponse } from "../requests/store";
 import type { RpcRequest } from "../../lib/rpc";
 import type { CommandExecutionApprovalDecision } from "../../generated/v2/CommandExecutionApprovalDecision";
 import type { ToolRequestUserInputParams } from "../../generated/v2/ToolRequestUserInputParams";
@@ -324,24 +324,18 @@ function Approval({
         },
       });
   }
-  // Newer servers can explicitly narrow the protocol decision set.
-  const advertised: unknown = (params as unknown as Record<string, unknown>)
-    .availableDecisions;
-  const allowed = Array.isArray(advertised)
-    ? choices.filter((choice) =>
-        advertised.some(
-          (decision) =>
-            JSON.stringify(decision) === JSON.stringify(choice.decision),
-        ),
-      )
-    : choices;
+  const allowed = choices.filter(({ decision }) =>
+    validApprovalResponse(request, { decision }),
+  );
   return (
     <ApprovalCard
       title={
         <>
           <ShieldCheck size={17} />
           {request.method === "item/commandExecution/requestApproval"
-            ? t("命令执行审批")
+            ? request.params.kind === "humanCommand"
+              ? t("需要人工审批")
+              : t("命令执行审批")
             : t("文件修改审批")}
         </>
       }

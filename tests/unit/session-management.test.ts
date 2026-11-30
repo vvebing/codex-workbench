@@ -91,6 +91,55 @@ test("switching section filters ignores stale responses including A-B-A races", 
   expect(f.sessions.getSnapshot().listIds).toEqual(["current"]);
 });
 
+test("section broadcasts invalidate old pages and apply the latest membership", async () => {
+  const f = fixture();
+  const alpha = { id: "a", name: "Alpha", appearance: null };
+  const beta = { id: "b", name: "Beta", appearance: null };
+  const current = { ...thread("moving"), section: alpha, sectionEnteredAt: 1 };
+  const stalePage = deferred<{ data: Thread[]; nextCursor: string }>();
+  const firstRead = deferred<{ thread: Thread }>();
+  const secondRead = deferred<{ thread: Thread }>();
+  f.request
+    .mockResolvedValueOnce({ data: [alpha, beta], nextCursor: null })
+    .mockResolvedValueOnce({ data: [current], nextCursor: "initial" });
+  await f.sessions.loadSections();
+  await f.sessions.setSectionFilter("a");
+  f.request.mockReturnValueOnce(stalePage.promise);
+  const more = f.sessions.loadMore();
+  await Promise.resolve();
+  f.request
+    .mockResolvedValueOnce({ data: [], nextCursor: null })
+    .mockReturnValueOnce(firstRead.promise);
+  f.notify({
+    method: "thread/section/changed",
+    params: { threadId: "moving", sectionId: "b" },
+  });
+  expect(f.sessions.getSnapshot()).toMatchObject({
+    listIds: [],
+    threads: { moving: { section: beta, sectionEnteredAt: null } },
+  });
+  f.request
+    .mockResolvedValueOnce({ data: [], nextCursor: null })
+    .mockReturnValueOnce(secondRead.promise);
+  f.notify({
+    method: "thread/section/changed",
+    params: { threadId: "moving", sectionId: null },
+  });
+  secondRead.resolve({
+    thread: { ...current, section: null, sectionEnteredAt: null },
+  });
+  stalePage.resolve({ data: [current], nextCursor: "stale" });
+  firstRead.resolve({
+    thread: { ...current, section: beta, sectionEnteredAt: 2 },
+  });
+  await more;
+  expect(f.sessions.getSnapshot()).toMatchObject({
+    listIds: [],
+    nextCursor: null,
+    threads: { moving: { section: null, sectionEnteredAt: null } },
+  });
+});
+
 test("delete removes known descendants and blocks pending history resurrection", async () => {
   const f = fixture();
   const root = thread("root");

@@ -428,6 +428,7 @@ export class MessageQueueStore extends Store<QueueState> {
         if (task?.status !== "queued" || queue.paused || queue.editingId)
           continue;
         const answer = !!task.question;
+        const access = this.sessions.getSnapshot().threadAccess[id];
         if (this.available(id, answer)) {
           void this.deliver(
             id,
@@ -438,7 +439,9 @@ export class MessageQueueStore extends Store<QueueState> {
           answer &&
           this.connection.getSnapshot().status === "connected" &&
           this.sessions.getSnapshot().threads[id] &&
-          this.sessions.getSnapshot().threadAccess[id] !== "editable" &&
+          access !== "editable" &&
+          access !== "releasing" &&
+          access !== "released" &&
           !this.requests.forThread(id).length
         ) {
           retry = true;
@@ -511,7 +514,12 @@ export class MessageQueueStore extends Store<QueueState> {
       try {
         if (this.connection.getSnapshot().epoch !== epoch)
           throw new Error(t("连接已改变，消息未发送；请核实队列状态。"));
-        if (this.requests.forThread(id).length) {
+        const access = this.sessions.getSnapshot().threadAccess[id];
+        if (
+          this.requests.forThread(id).length ||
+          access === "releasing" ||
+          access === "released"
+        ) {
           task.status = "queued";
           return;
         }

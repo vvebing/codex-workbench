@@ -111,11 +111,13 @@ export function navigationThreads(
               ? null
               : !running && delivery === "creating"
                 ? t("正在创建会话")
-                : source.sessions.threadAccess[thread.id] === "activating"
-                  ? t("正在初始化")
-                  : !running && delivery === "sending"
-                    ? t("正在发送")
-                    : null,
+                : source.sessions.threadAccess[thread.id] === "releasing"
+                  ? t("正在释放会话…")
+                  : source.sessions.threadAccess[thread.id] === "activating"
+                    ? t("正在初始化")
+                    : !running && delivery === "sending"
+                      ? t("正在发送")
+                      : null,
         unread: !!source.sessions.unreadCompleted[thread.id],
         visited:
           visits[navigationVisitKey(source.environmentKey, thread.id)] || 0,

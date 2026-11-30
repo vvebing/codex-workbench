@@ -126,6 +126,7 @@ describe("history cache budgets", () => {
         id: "prompt",
         text: "请选择",
         phase: "commentary",
+        moderation: null,
         memoryCitation: null,
         delivery: null,
         questions: [{ title: "偏好", options: ["甲", "乙"] }],

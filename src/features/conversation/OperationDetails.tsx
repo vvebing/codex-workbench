@@ -14,16 +14,59 @@ import { hasOperationContent } from "./operation";
 import { GeneratedImage } from "./GeneratedImage";
 import { generatedImageRecord } from "./image-generation";
 
-function StructuredResult({ value }: { value: unknown }) {
-  useTranslation();
+function ToolSectionHeader({
+  title,
+  copyLabel,
+  getText,
+}: {
+  title: string | null;
+  copyLabel?: string;
+  getText?: () => string;
+}) {
+  const [status, setStatus] = useState("");
   return (
-    <ScrollArea scrollChaining className="mt-2 max-h-48">
-      <ToolText
-        text={JSON.stringify(value, null, 2) ?? ""}
-        mimeType="application/json"
-      />
-    </ScrollArea>
+    <div className="flex min-h-6 items-center justify-between gap-2 text-xs text-muted">
+      {title && <p>{title}</p>}
+      {copyLabel && getText && (
+        <div className="flex min-w-0 items-center gap-2">
+          <span role="status" className="empty:hidden">
+            {status ? t(status) : ""}
+          </span>
+          <IconButton
+            size="sm"
+            label={copyLabel}
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(getText());
+                setStatus("已复制");
+              } catch {
+                setStatus("复制失败，请重试");
+              }
+            }}
+          >
+            {status === "已复制" ? <Check size={14} /> : <Copy size={14} />}
+          </IconButton>
+        </div>
+      )}
+    </div>
   );
+}
+
+function copyableToolResult(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") return;
+  const part = value as Record<string, unknown>;
+  if (typeof part.text === "string") return part.text;
+  if (part.type === "resource_link" || part.type === "resourceLink")
+    return typeof part.uri === "string" ? part.uri : undefined;
+  if (
+    part.type === "resource" &&
+    part.resource &&
+    typeof part.resource === "object"
+  ) {
+    const resource = part.resource as Record<string, unknown>;
+    if (typeof resource.text === "string") return resource.text;
+    return linkUrl(resource.uri);
+  }
 }
 
 function mediaUrl(value: unknown, kind: "image" | "audio"): string | undefined {
@@ -38,7 +81,13 @@ function mediaUrl(value: unknown, kind: "image" | "audio"): string | undefined {
 function linkUrl(value: unknown): string | undefined {
   if (typeof value === "string" && /^https?:\/\//i.test(value)) return value;
 }
-function MediaContent({ value }: { value: unknown }) {
+function MediaContent({
+  value,
+  copyJson = true,
+}: {
+  value: unknown;
+  copyJson?: boolean;
+}) {
   useTranslation();
   if (!value || typeof value !== "object" || Array.isArray(value))
     return <ToolText text={JSON.stringify(value, null, 2) ?? ""} />;
@@ -51,6 +100,7 @@ function MediaContent({ value }: { value: unknown }) {
     return (
       <ToolText
         text={String(part.text ?? "")}
+        copyJson={copyJson}
         mimeType={typeof part.mimeType === "string" ? part.mimeType : undefined}
       />
     );
@@ -89,8 +139,13 @@ function MediaContent({ value }: { value: unknown }) {
           : undefined),
       "audio",
     );
+    const fileId = part.fileId ?? part.file_id;
     return url ? (
       <audio src={url} controls className="my-2 max-w-full" />
+    ) : typeof fileId === "string" && fileId ? (
+      <p className="break-all text-xs text-muted">
+        {t("音频：{{value0}}", { value0: fileId })}
+      </p>
     ) : (
       <p className="text-xs text-muted">
         {t("音频地址暂不支持播放：")}
@@ -158,7 +213,7 @@ function MediaContent({ value }: { value: unknown }) {
         {resourceMedia ? (
           <MediaContent value={resourceMedia} />
         ) : typeof resource.text === "string" ? (
-          <ToolText text={resource.text} mimeType={mime} />
+          <ToolText text={resource.text} mimeType={mime} copyJson={copyJson} />
         ) : (
           <p className="text-muted">
             {t("二进制资源 ·")}
@@ -227,6 +282,22 @@ export function OperationDetails({
         : null;
   const structured =
     item.type === "mcpToolCall" ? item.result?.structuredContent : null;
+  const argumentsJson = tool
+    ? JSON.stringify(item.arguments, null, 2)
+    : undefined;
+  const hasArguments =
+    argumentsJson != null &&
+    !["{}", "[]", "null", '""'].includes(argumentsJson);
+  const copyResult =
+    tool && media?.some((part) => copyableToolResult(part)?.trim())
+      ? () =>
+          media
+            .map(copyableToolResult)
+            .filter((part) => part?.trim())
+            .join("\n\n")
+      : undefined;
+  const structuredJson =
+    structured == null ? undefined : JSON.stringify(structured, null, 2);
   const richText =
     item.type === "functionCallOutput" ||
     item.type === "enteredReviewMode" ||
@@ -234,22 +305,12 @@ export function OperationDetails({
     item.type === "hookPrompt";
   const copy = () => {
     const allContent = [
-      tool
-        ? t("参数\n{{value0}}", {
-            value0: JSON.stringify(item.arguments, null, 2),
-          })
-        : content,
+      content,
       media?.map(contentText).join("\n\n"),
-      error,
       output,
       item.type === "imageGeneration"
         ? t("返回数据\n{{value0}}", {
             value0: JSON.stringify(generatedImageRecord(item), null, 2),
-          })
-        : null,
-      structured != null
-        ? t("结构化结果\n{{value0}}", {
-            value0: JSON.stringify(structured, null, 2),
           })
         : null,
       item.type === "webSearch"
@@ -277,14 +338,16 @@ export function OperationDetails({
   if (!hasOperationContent(item, content, progress, output)) return null;
   return (
     <div className="relative min-w-0 space-y-3 py-3 text-foreground [overflow-wrap:anywhere]">
-      <div className="absolute top-6 right-2 flex items-center gap-2 z-1">
-        <span role="status" className="text-xs text-muted empty:hidden">
-          {copyState ? t(copyState) : ""}
-        </span>
-        <IconButton size="sm" label={t("复制输出")} onClick={copy}>
-          {copyState === "已复制" ? <Check size={14} /> : <Copy size={14} />}
-        </IconButton>
-      </div>
+      {!tool && (
+        <div className="absolute top-6 right-2 flex items-center gap-2 z-1">
+          <span role="status" className="text-xs text-muted empty:hidden">
+            {copyState ? t(copyState) : ""}
+          </span>
+          <IconButton size="sm" label={t("复制输出")} onClick={copy}>
+            {copyState === "已复制" ? <Check size={14} /> : <Copy size={14} />}
+          </IconButton>
+        </div>
+      )}
       {progress?.length ? (
         <div
           className="rounded-md bg-surface p-3 text-xs text-muted"
@@ -321,17 +384,35 @@ export function OperationDetails({
         </div>
       ) : null}
       {tool ? (
-        <section className="space-y-2">
-          <p className="flex min-h-6 items-center pr-10 text-xs text-muted max-[900px]:min-h-10">
-            {t("参数")}
-          </p>
-          <ScrollArea scrollChaining className="max-h-40">
-            <ToolText
-              text={JSON.stringify(item.arguments, null, 2)}
-              mimeType="application/json"
+        <>
+          <section className="space-y-2">
+            <ToolSectionHeader
+              title={t("参数")}
+              copyLabel={t("复制参数")}
+              getText={hasArguments ? () => argumentsJson : undefined}
             />
-          </ScrollArea>
-          {error && <ErrorNotice>{error}</ErrorNotice>}
+            <ScrollArea scrollChaining className="max-h-40">
+              <ToolText
+                text={argumentsJson ?? ""}
+                mimeType="application/json"
+                copyJson={false}
+              />
+            </ScrollArea>
+          </section>
+          {error && (
+            <section className="space-y-2">
+              <ToolSectionHeader
+                title={t("错误详情")}
+                copyLabel={t("复制错误")}
+                getText={
+                  item.type === "mcpToolCall" && error.trim()
+                    ? () => error
+                    : undefined
+                }
+              />
+              <ErrorNotice>{error}</ErrorNotice>
+            </section>
+          )}
           {!media?.length && structured == null && !error && (
             <p className="text-xs text-muted">
               {status === "inProgress" ||
@@ -343,7 +424,7 @@ export function OperationDetails({
                   : t("工具未返回内容")}
             </p>
           )}
-        </section>
+        </>
       ) : changes.length ? (
         <div
           data-slot="operation-diff"
@@ -473,12 +554,23 @@ export function OperationDetails({
       )}
       {!!media?.length && (
         <section className="space-y-2">
-          <p className="flex min-h-6 items-center pr-10 text-xs text-muted max-[900px]:min-h-10">
-            {t("返回结果")}
-          </p>
+          {tool ? (
+            <ToolSectionHeader
+              title={t("返回结果")}
+              copyLabel={t("复制结果")}
+              getText={copyResult}
+            />
+          ) : (
+            <p className="flex min-h-6 items-center pr-10 text-xs text-muted max-[900px]:min-h-10">
+              {t("返回结果")}
+            </p>
+          )}
           {media.map((part, index) => (
             <ScrollArea scrollChaining key={index} className="max-h-48">
-              <MediaContent value={part} />
+              <MediaContent
+                value={part}
+                copyJson={!copyResult || media.length > 1}
+              />
             </ScrollArea>
           ))}
         </section>
@@ -494,38 +586,59 @@ export function OperationDetails({
           </ScrollArea>
         </section>
       )}
-      {item.type === "mcpToolCall" &&
-        item.result?.structuredContent != null &&
+      {structuredJson !== undefined &&
         (media?.length ? (
-          <AnimatedDisclosure
-            open={structuredOpen}
-            summary={
-              <summary
-                aria-expanded={structuredOpen}
-                className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted [&::-webkit-details-marker]:hidden"
-                onClick={(event) => {
-                  event.preventDefault();
-                  setStructuredOpen((open) => !open);
-                }}
-              >
-                <ChevronRight
-                  size={14}
-                  aria-hidden="true"
-                  className={`shrink-0 transition-transform duration-200 motion-reduce:transition-none ${structuredOpen ? "rotate-90" : ""}`}
+          <section className="relative">
+            <AnimatedDisclosure
+              open={structuredOpen}
+              summary={
+                <summary
+                  aria-expanded={structuredOpen}
+                  className="flex min-h-6 cursor-pointer list-none items-center gap-1 pr-12 text-xs text-muted max-[900px]:min-h-10 [&::-webkit-details-marker]:hidden"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    setStructuredOpen((open) => !open);
+                  }}
+                >
+                  <ChevronRight
+                    size={14}
+                    aria-hidden="true"
+                    className={`shrink-0 transition-transform duration-200 motion-reduce:transition-none ${structuredOpen ? "rotate-90" : ""}`}
+                  />
+                  {t("结构化结果")}
+                </summary>
+              }
+            >
+              <ScrollArea scrollChaining className="mt-2 max-h-48">
+                <ToolText
+                  text={structuredJson}
+                  mimeType="application/json"
+                  copyJson={false}
                 />
-                {t("结构化结果")}
-              </summary>
-            }
-          >
-            <StructuredResult value={item.result.structuredContent} />
-          </AnimatedDisclosure>
+              </ScrollArea>
+            </AnimatedDisclosure>
+            {structuredOpen && (
+              <div className="absolute right-0 top-0 max-w-[55%]">
+                <ToolSectionHeader
+                  title={null}
+                  copyLabel={t("复制 JSON")}
+                  getText={() => structuredJson}
+                />
+              </div>
+            )}
+          </section>
         ) : (
           <section className="space-y-2">
-            <p className="text-xs text-muted">{t("返回结果")}</p>
+            <ToolSectionHeader
+              title={t("返回结果")}
+              copyLabel={t("复制结果")}
+              getText={() => structuredJson}
+            />
             <ScrollArea scrollChaining className="max-h-48">
               <ToolText
-                text={JSON.stringify(item.result.structuredContent, null, 2)}
+                text={structuredJson}
                 mimeType="application/json"
+                copyJson={false}
               />
             </ScrollArea>
           </section>

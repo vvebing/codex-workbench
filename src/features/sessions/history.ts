@@ -1,10 +1,8 @@
 import { t } from "../../lib/i18n";
 import type { Thread } from "../../generated/v2/Thread";
-import type { Turn } from "../../generated/v2/Turn";
-import type { ThreadItemEntry } from "../../generated/v2/ThreadItemEntry";
 import { operationKey } from "../../lib/state";
 import { validItemTime } from "../conversation/operation-timing";
-import { type CodexClient, type RpcCall } from "../../lib/rpc";
+import type { CodexClient } from "../../lib/rpc";
 
 export type HydratedThread = Thread & {
   itemLifecycles?: Record<
@@ -29,7 +27,7 @@ export async function readHistory(
   let thread =
     metadata ??
     (
-      await client.request<{ thread: Thread }>("thread/read", {
+      await client.request("thread/read", {
         threadId: id,
         includeTurns: false,
       })
@@ -42,7 +40,7 @@ export async function readHistory(
     // Only legacy threads need the full-history compatibility request.
     if (!thread.turns.length) {
       thread = (
-        await client.request<{ thread: Thread }>("thread/read", {
+        await client.request("thread/read", {
           threadId: id,
           includeTurns: true,
         })
@@ -58,10 +56,7 @@ export async function readHistory(
   let nextCursor: string | null = null;
   const turns = window
     ? await (async () => {
-        const page = await client.request<{
-          data: Turn[];
-          nextCursor: string | null;
-        }>("thread/turns/list", {
+        const page = await client.request("thread/turns/list", {
           threadId: id,
           limit: 30,
           sortDirection: "desc",
@@ -74,17 +69,15 @@ export async function readHistory(
         nextCursor = page.nextCursor;
         return page.data;
       })()
-    : await pages<Turn>(
-        client,
-        [
-          "thread/turns/list",
-          {
+    : await pages(
+        (cursor) =>
+          client.request("thread/turns/list", {
             threadId: id,
             limit: incremental ? 50 : 100,
             sortDirection: incremental ? "desc" : "asc",
             itemsView: "notLoaded",
-          },
-        ],
+            cursor,
+          }),
         check,
         (data) => !!anchor && data.some((turn) => turn.id === anchor),
       );
@@ -105,17 +98,15 @@ export async function readHistory(
           ),
       );
     if (turn.itemsView === "full" && !needsLifecycle) continue;
-    const items = await pages<ThreadItemEntry>(
-      client,
-      [
-        "thread/items/list",
-        {
+    const items = await pages(
+      (cursor) =>
+        client.request("thread/items/list", {
           threadId: id,
           turnId: turn.id,
           limit: 20,
           sortDirection: "asc",
-        },
-      ],
+          cursor,
+        }),
       check,
     );
     for (const entry of items) {
@@ -164,8 +155,9 @@ export async function readHistory(
 }
 
 async function pages<T>(
-  client: CodexClient,
-  [method, params]: RpcCall<"thread/turns/list" | "thread/items/list">,
+  fetchPage: (
+    cursor: string | null,
+  ) => Promise<{ data: T[]; nextCursor: string | null }>,
   check: () => void,
   stop: (data: T[]) => boolean = () => false,
 ): Promise<T[]> {
@@ -173,11 +165,7 @@ async function pages<T>(
   const seen = new Set<string>();
   let cursor: string | null = null;
   do {
-    const page: { data: T[]; nextCursor: string | null } = await client.request(
-      ...(method === "thread/turns/list"
-        ? ([method, { ...params, cursor }] as const)
-        : ([method, { ...params, cursor }] as const)),
-    );
+    const page = await fetchPage(cursor);
     check();
     result.push(...page.data);
     cursor = stop(page.data) ? null : page.nextCursor;

@@ -1,6 +1,9 @@
 import { t } from "../../lib/i18n";
 import type { McpServerOauthLoginCompletedNotification } from "../../generated/v2/McpServerOauthLoginCompletedNotification";
 import type { RpcCall } from "../../lib/rpc";
+import type { McpServerStatusUpdatedNotification } from "../../generated/v2/McpServerStatusUpdatedNotification";
+import type { ModelProviderListResponse } from "../../generated/v2/ModelProviderListResponse";
+import type { ModelListResponse } from "../../generated/v2/ModelListResponse";
 import type { ListMcpServerStatusResponse } from "../../generated/v2/ListMcpServerStatusResponse";
 import type { ConfigReadResponse } from "../../generated/v2/ConfigReadResponse";
 import type { ConfigRequirementsReadResponse } from "../../generated/v2/ConfigRequirementsReadResponse";
@@ -16,6 +19,8 @@ import { Store, errorMessage } from "../../lib/store";
 
 type Data = {
   mcp: ListMcpServerStatusResponse;
+  providers: ModelProviderListResponse;
+  providerModels: ModelListResponse;
   config: ConfigReadResponse;
   requirements: ConfigRequirementsReadResponse;
   skills: SkillsListResponse;
@@ -25,14 +30,21 @@ type Data = {
   app: AppsReadResponse;
 };
 export type ToolSection = keyof Data;
+type PagedResult = Data["mcp" | "apps" | "providerModels"];
 type Resource<T> = { data: T | null; busy: boolean; error: string | null };
 type State = { [K in ToolSection]: Resource<Data[K]> } & {
   action: string | null;
   actionError: string | null;
   message: string | null;
   messageText?: () => string;
-  oauth: ({ name: string } & McpServerOauthLoginResponse) | null;
-  startup: string[];
+  oauth:
+    | ({
+        name: string;
+        environmentId?: string | null;
+      } & McpServerOauthLoginResponse)
+    | null;
+  startup: McpServerStatusUpdatedNotification[];
+  modelProviderId: string | null;
 };
 const empty = () => ({ data: null, busy: false, error: null });
 export function safeAuthorizationUrl(value: string): string | null {
@@ -58,9 +70,13 @@ export class EnvironmentToolsStore extends Store<State> {
     readonly connection: ConnectionStore,
     readonly cwd?: string,
     readonly epoch = connection.getSnapshot().epoch,
+    readonly threadId?: string,
   ) {
     super({
       mcp: empty(),
+      providers: empty(),
+      providerModels: empty(),
+      modelProviderId: null,
       config: empty(),
       requirements: empty(),
       skills: empty(),
@@ -88,16 +104,19 @@ export class EnvironmentToolsStore extends Store<State> {
           void this.load("apps");
           void this.load("installed");
         }
-        if (event.method === "mcpServer/startupStatus/updated")
+        if (
+          event.method === "mcpServer/startupStatus/updated" &&
+          (event.params.threadId ?? undefined) === this.threadId
+        )
           this.update({
             ...this.state,
-            startup: [
-              ...this.state.startup,
-              `${event.params.name}: ${event.params.status}${event.params.error ? ` · ${event.params.error}` : ""}`,
-            ].slice(-10),
+            startup: [...this.state.startup, event.params].slice(-10),
           });
-        if (event.method === "mcpServer/oauthLogin/completed") {
-          if (!this.state.oauth && this.loginName === event.params.name) {
+        if (
+          event.method === "mcpServer/oauthLogin/completed" &&
+          (event.params.threadId ?? undefined) === this.threadId
+        ) {
+          if (this.loginName === event.params.name) {
             this.earlyLogin = [...this.earlyLogin, event.params].slice(-10);
           } else this.completeLogin(event.params);
         }
@@ -115,7 +134,7 @@ export class EnvironmentToolsStore extends Store<State> {
       !this.current(this.epoch) ||
       !pending ||
       pending.name !== event.name ||
-      (pending.loginId && pending.loginId !== event.loginId)
+      (pending.loginId ?? null) !== (event.loginId ?? null)
     )
       return;
     this.update({
@@ -146,6 +165,8 @@ export class EnvironmentToolsStore extends Store<State> {
         (
           [
             "mcp",
+            "providers",
+            "providerModels",
             "config",
             "requirements",
             "skills",
@@ -173,16 +194,25 @@ export class EnvironmentToolsStore extends Store<State> {
   async load<K extends ToolSection>(
     key: K,
     more = false,
-    appId?: string,
+    id?: string,
   ): Promise<void> {
     if (this.state[key].busy || !this.current(this.epoch)) return;
+    if (key === "providerModels" && !id) return;
+    const sameProvider = id === this.state.modelProviderId;
     const epoch = this.connection.getSnapshot().epoch;
     const generation = this.generation;
     const serial = (this.requests.get(key) ?? 0) + 1;
     this.requests.set(key, serial);
     this.update({
       ...this.state,
-      [key]: { ...this.state[key], busy: true, error: null },
+      ...(key === "providerModels" ? { modelProviderId: id } : {}),
+      [key]: {
+        ...(key === "providerModels" && !sameProvider
+          ? empty()
+          : this.state[key]),
+        busy: true,
+        error: null,
+      },
     });
     try {
       const context = this.cwd ? { cwds: [this.cwd] } : {};
@@ -193,6 +223,21 @@ export class EnvironmentToolsStore extends Store<State> {
             cursor: more ? this.state.mcp.data?.nextCursor : null,
             limit: 50,
             detail: "toolsAndAuthOnly",
+            ...(this.threadId ? { threadId: this.threadId } : {}),
+          });
+          break;
+        case "providers":
+          result = await this.request<Data["providers"]>(
+            "modelProvider/list",
+            {},
+          );
+          break;
+        case "providerModels":
+          result = await this.request<Data["providerModels"]>("model/list", {
+            modelProvider: id,
+            ...(more && sameProvider
+              ? { cursor: this.state.providerModels.data?.nextCursor }
+              : {}),
           });
           break;
         case "config":
@@ -227,17 +272,21 @@ export class EnvironmentToolsStore extends Store<State> {
           break;
         case "app":
           result = await this.request<Data["app"]>("app/read", {
-            appIds: appId ? [appId] : [],
+            appIds: id ? [id] : [],
             includeTools: true,
           });
           break;
       }
       if (!this.current(epoch, generation) || this.requests.get(key) !== serial)
         return;
-      if (more && (key === "mcp" || key === "apps")) {
-        const previous = this.state[key].data as
-          Data["mcp"] | Data["apps"] | null;
-        const page = result as Data["mcp"] | Data["apps"];
+      if (
+        more &&
+        (key === "mcp" ||
+          key === "apps" ||
+          (key === "providerModels" && sameProvider))
+      ) {
+        const previous = this.state[key].data as PagedResult | null;
+        const page = result as PagedResult;
         if (page.nextCursor && page.nextCursor === previous?.nextCursor)
           throw Error(t("服务端重复分页游标"));
         result = {
@@ -289,18 +338,26 @@ export class EnvironmentToolsStore extends Store<State> {
         this.update({ ...this.state, action: null });
     }
   }
-  login(name: string) {
+  login(name: string, environmentId?: string | null) {
     return this.action("oauth", async (current) => {
       this.loginName = name;
       this.earlyLogin = [];
+      if (this.state.oauth) this.update({ ...this.state, oauth: null });
       const result = await this.request<McpServerOauthLoginResponse>(
         "mcpServer/oauth/login",
-        { name },
+        {
+          name,
+          ...(environmentId !== undefined ? { environmentId } : {}),
+          ...(this.threadId ? { threadId: this.threadId } : {}),
+        },
       );
       if (!safeAuthorizationUrl(result.authorizationUrl))
         throw Error(t("服务端返回无效登录地址"));
       if (current()) {
-        this.update({ ...this.state, oauth: { ...result, name } });
+        this.update({
+          ...this.state,
+          oauth: { ...result, name, environmentId },
+        });
         for (const event of this.earlyLogin) this.completeLogin(event);
       }
       if (current()) {

@@ -10,11 +10,14 @@ import type { Turn } from "../../src/generated/v2/Turn";
 import type { ThreadItem } from "../../src/generated/v2/ThreadItem";
 import type { RpcNotification } from "../../src/lib/rpc";
 
-const message = (text: string): ThreadItem => ({
+const message = (
+  text: string,
+): Extract<ThreadItem, { type: "agentMessage" }> => ({
   type: "agentMessage",
   id: "item",
   text,
   phase: null,
+  moderation: null,
   memoryCitation: null,
   delivery: null,
   questions: null,
@@ -200,6 +203,65 @@ describe("conversation stream state", () => {
     expect(state.threads.thread.turns[0].items).toEqual([
       message("Final corrected text"),
     ]);
+  });
+
+  it("preserves a block against stale history and accepts a new explicit decision", () => {
+    const blocked = {
+      ...message("Synthetic response"),
+      moderation: {
+        moderated: true,
+        display: {
+          mode: "block",
+          version: 1,
+          reason: { kind: "protection", protectionType: "test" },
+        },
+      },
+    } satisfies ThreadItem;
+    const initial = reduceNotification(emptyState(), {
+      method: "item/completed",
+      params: {
+        completedAtMs: 0,
+        threadId: "thread",
+        turnId: "turn",
+        item: blocked,
+      },
+    });
+    const stale = mergeThread(initial, thread([turn([message("Synthetic")])]));
+    expect(stale.threads.thread.turns[0].items).toEqual([blocked]);
+    const shown = {
+      ...message("Synthetic"),
+      moderation: {
+        moderated: true,
+        display: { mode: "show", version: 1, trustedContacts: "skip" },
+      },
+    } satisfies ThreadItem;
+    const staleShow = mergeThread(stale, thread([turn([shown])]));
+    expect(staleShow.threads.thread.turns[0].items).toEqual([blocked]);
+    const completion = reduceNotification(staleShow, {
+      method: "item/completed",
+      params: {
+        completedAtMs: 0,
+        threadId: "thread",
+        turnId: "turn",
+        item: {
+          ...message("Corrected response"),
+          moderation: { moderated: true, display: null },
+        },
+      },
+    });
+    expect(completion.threads.thread.turns[0].items).toEqual([
+      { ...blocked, text: "Corrected response" },
+    ]);
+    const decided = reduceNotification(completion, {
+      method: "item/completed",
+      params: {
+        completedAtMs: 1,
+        threadId: "thread",
+        turnId: "turn",
+        item: shown,
+      },
+    });
+    expect(decided.threads.thread.turns[0].items).toEqual([shown]);
   });
 
   it("isolates identical item IDs by thread and turn", () => {

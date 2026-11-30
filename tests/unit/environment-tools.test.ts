@@ -5,14 +5,19 @@ import {
   safeAuthorizationUrl,
 } from "../../src/features/settings/environment-tools-store";
 import type { RpcNotification } from "../../src/lib/rpc";
-function setup() {
+function setup(threadId?: string) {
   const connection = new ConnectionStore();
   const client = connection.client as unknown as {
     setStatus(status: string): void;
     notifications: Set<(event: RpcNotification) => void>;
   };
   client.setStatus("connected");
-  const store = new EnvironmentToolsStore(connection, "/work");
+  const store = new EnvironmentToolsStore(
+    connection,
+    "/work",
+    undefined,
+    threadId,
+  );
   store.start();
   const request = vi.spyOn(connection.client, "request");
   return {
@@ -209,6 +214,7 @@ describe("environment tools", () => {
           status: "ready",
           error: null,
           failureReason: null,
+          environmentId: null,
         },
       });
     expect(store.getSnapshot().startup).toHaveLength(10);
@@ -220,6 +226,76 @@ describe("environment tools", () => {
     expect(safeAuthorizationUrl("https://example.com/oauth")).toBe(
       "https://example.com/oauth",
     );
+  });
+  it("uses the selected MCP registration and ignores completions from another thread or attempt", async () => {
+    const { store, request, notify } = setup("thread");
+    request.mockResolvedValueOnce({
+      authorizationUrl: "https://example.com/oauth",
+      loginId: "scoped",
+    });
+    await store.login("shared", "environment-2");
+    expect(request).toHaveBeenCalledWith("mcpServer/oauth/login", {
+      name: "shared",
+      environmentId: "environment-2",
+      threadId: "thread",
+    });
+    const params = {
+      name: "shared",
+      threadId: "thread",
+      loginId: "scoped",
+      success: true,
+    };
+    for (const different of [
+      { threadId: "other-thread" },
+      { loginId: "other-attempt" },
+    ])
+      notify({
+        method: "mcpServer/oauthLogin/completed",
+        params: { ...params, ...different },
+      });
+    expect(store.getSnapshot().oauth?.environmentId).toBe("environment-2");
+    request.mockResolvedValueOnce({ data: [], nextCursor: null });
+    notify({ method: "mcpServer/oauthLogin/completed", params });
+    expect(store.getSnapshot().oauth).toBeNull();
+    expect(request).toHaveBeenLastCalledWith(
+      "mcpServerStatus/list",
+      expect.objectContaining({ threadId: "thread" }),
+    );
+    store.dispose();
+  });
+  it("paginates within a provider and replaces the catalog when switching", async () => {
+    const { store, request } = setup();
+    request
+      .mockResolvedValueOnce({
+        data: [],
+        defaultProviderId: "one",
+        canChangeDefault: false,
+      })
+      .mockResolvedValueOnce({
+        data: [{ id: "first" }],
+        nextCursor: "one-next",
+      })
+      .mockResolvedValueOnce({ data: [{ id: "second" }], nextCursor: null })
+      .mockResolvedValueOnce({ data: [{ id: "third" }], nextCursor: null });
+    await store.load("providers");
+    await store.load("providerModels", false, "one");
+    await store.load("providerModels", true, "one");
+    expect(store.getSnapshot().providerModels.data?.data).toEqual([
+      { id: "first" },
+      { id: "second" },
+    ]);
+    await store.load("providerModels", false, "two");
+    expect(store.getSnapshot().modelProviderId).toBe("two");
+    expect(store.getSnapshot().providerModels.data?.data).toEqual([
+      { id: "third" },
+    ]);
+    expect(request.mock.calls).toEqual([
+      ["modelProvider/list", {}],
+      ["model/list", { modelProvider: "one" }],
+      ["model/list", { modelProvider: "one", cursor: "one-next" }],
+      ["model/list", { modelProvider: "two" }],
+    ]);
+    store.dispose();
   });
 });
 

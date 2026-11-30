@@ -8,7 +8,8 @@ import type { RpcNotification } from "../../lib/rpc";
 import type { Thread } from "../../generated/v2/Thread";
 import type { ThreadStartParams } from "../../generated/v2/ThreadStartParams";
 
-export type ThreadAccess = "viewing" | "activating" | "editable" | "occupied";
+export type ThreadAccess =
+  "viewing" | "activating" | "editable" | "occupied" | "releasing" | "released";
 export interface SessionsState extends ConversationState {
   draftPersistenceWarning?: string;
   sections: import("../../generated/v2/ThreadSection").ThreadSection[];
@@ -407,14 +408,25 @@ export function sessionNotification(
         : {}),
     };
   }
-  if (event.method === "thread/closed")
+  if (
+    event.method === "thread/closed" ||
+    (event.method === "thread/status/changed" &&
+      event.params.status.type === "notLoaded" &&
+      state.threadAccess[event.params.threadId] === "releasing")
+  ) {
+    const { threadId } = event.params;
+    const access = state.threadAccess[threadId];
     next = {
       ...next,
       threadAccess: {
         ...next.threadAccess,
-        [event.params.threadId]: "viewing",
+        [threadId]:
+          access === "releasing" || access === "released"
+            ? "released"
+            : "viewing",
       },
     };
+  }
 
   return next;
 }

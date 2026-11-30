@@ -9,6 +9,7 @@ import { useRuntime } from "../../lib/runtime-context";
 import { useStore } from "../../components/hooks";
 import { Button, ErrorNotice, ScrollArea } from "../../components/ui";
 import { pendingAsyncQuestions, type QuestionMessage } from "./async-questions";
+import { visibleAgentMessageText } from "./agent-message";
 
 import {
   questionDraftKey,
@@ -97,6 +98,18 @@ export function AsyncQuestions({
       ? (custom[index] ?? "")
       : (item.questions?.[index].options?.[Number(answers[index])] ?? "");
   const stable = useStableQuestionCard(!!saved || confirmed, sending);
+  if (
+    visibleAgentMessageText(item) === null ||
+    thread?.turns.some((turn) =>
+      turn.items.some(
+        (entry) =>
+          entry.type === "agentMessage" &&
+          entry.id === item.id &&
+          visibleAgentMessageText(entry) === null,
+      ),
+    )
+  )
+    return null;
   if (archived) return <ArchivedQuestions items={[item]} />;
   return (
     <form

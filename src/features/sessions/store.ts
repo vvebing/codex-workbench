@@ -16,6 +16,7 @@ import {
 import type { Thread } from "../../generated/v2/Thread";
 import type { Turn } from "../../generated/v2/Turn";
 import type { UserInput } from "../../generated/v2/UserInput";
+import type { ThreadUnsubscribeResponse } from "../../generated/v2/ThreadUnsubscribeResponse";
 import type { ThreadStartParams } from "../../generated/v2/ThreadStartParams";
 import type { TurnStartParams } from "../../generated/v2/TurnStartParams";
 import type { ConnectionStore } from "../connection/store";
@@ -107,6 +108,7 @@ export class SessionsStore extends Store<SessionsState> {
   }
   private sectionRead = 0;
   private sectionGeneration = 0;
+  private sectionMetadataReads = new Map<string, symbol>();
   private historyInitialized = false;
   private historyNeedsRestart = false;
   private historyCursors = new Set<string>();
@@ -324,6 +326,10 @@ export class SessionsStore extends Store<SessionsState> {
         this.update({
           ...this.state,
           ...merged,
+          ...(metadata.status.type === "notLoaded" &&
+          this.state.threadAccess[id] === "releasing"
+            ? { threadAccess: { ...this.state.threadAccess, [id]: "released" } }
+            : null),
           historySyncError:
             this.state.selectedId === id ? null : this.state.historySyncError,
         });
@@ -332,7 +338,50 @@ export class SessionsStore extends Store<SessionsState> {
       project.release();
     }
   }
+  releaseSession(id: string): Promise<void> {
+    return this.locked(`release:${id}`, async () => {
+      const { epoch, status } = this.connection.getSnapshot();
+      const thread = this.state.threads[id];
+      if (
+        status !== "connected" ||
+        !thread ||
+        thread.ephemeral ||
+        !this.canWrite(id)
+      )
+        throw new Error(t("当前无法释放此会话。"));
+      if (
+        this.state.loading ||
+        conversationExecuting(thread) ||
+        this.activeTurn(id) ||
+        Array.from(this.protectedHistory()).includes(id)
+      )
+        throw new Error(t("会话忙碌，请等待当前操作结束后再释放。"));
+
+      this.setAccess(id, "releasing");
+      try {
+        const response =
+          await this.connection.client.request<ThreadUnsubscribeResponse>(
+            "thread/unsubscribe",
+            { threadId: id },
+          );
+        if (!this.current(epoch)) return;
+        if (
+          response.status === "notLoaded" &&
+          this.state.threadAccess[id] === "releasing"
+        )
+          this.setAccess(id, "released");
+        if (this.state.selectedId === id) this.scheduleHistorySync(id, epoch);
+      } catch (error) {
+        if (!this.current(epoch) || this.state.threadAccess[id] !== "releasing")
+          return;
+        this.setAccess(id, "editable");
+        throw error;
+      }
+    });
+  }
   activate(id: string): Promise<void> {
+    if (this.state.threadAccess[id] === "releasing")
+      return Promise.reject(new Error(t("正在释放会话，请等待释放完成。")));
     if (this.state.archivedIds[id])
       return Promise.reject(new Error(t("此会话已归档，请先恢复会话再继续。")));
     if (this.state.localDrafts[id])
@@ -475,6 +524,7 @@ export class SessionsStore extends Store<SessionsState> {
         this.historyRevisions.clear();
         this.exclusionsUnsupported = false;
         this.sectionRead++;
+        this.sectionMetadataReads.clear();
         this.creatingDrafts.clear();
         this.deferredStartedIds.clear();
         this.selectionGeneration++;
@@ -483,7 +533,12 @@ export class SessionsStore extends Store<SessionsState> {
         this.update({
           ...this.state,
           threadAccess: Object.fromEntries(
-            Object.keys(this.state.threadAccess).map((id) => [id, "viewing"]),
+            Object.entries(this.state.threadAccess).map(([id, access]) => [
+              id,
+              access === "released" || access === "releasing"
+                ? access
+                : "viewing",
+            ]),
           ),
           loading: false,
           historyLoading: false,
@@ -525,6 +580,11 @@ export class SessionsStore extends Store<SessionsState> {
       else this.discovery.stop();
     });
     connection.client.onNotification((event) => {
+      if (event.method === "thread/section/changed") {
+        const { threadId, sectionId } = event.params;
+        this.syncSectionChange(threadId, sectionId);
+        return;
+      }
       if (event.method === "thread/project/updated") {
         for (const pending of this.projectListReads)
           pending.set(event.params.threadId, event.params.projectId);
@@ -863,6 +923,9 @@ export class SessionsStore extends Store<SessionsState> {
             if (exclusions?.started) this.historyCursors.clear();
             result = await requestPage();
           }
+        } catch (error) {
+          if (!current()) return;
+          throw error;
         } finally {
           this.projectListReads.delete(projects);
         }
@@ -1699,6 +1762,7 @@ export class SessionsStore extends Store<SessionsState> {
   async moveSection(id: string, sectionId: string | null): Promise<void> {
     return this.perform(async (epoch) => {
       try {
+        const previous = this.state.threads[id];
         await this.connection.client.request("thread/section/move", {
           threadId: id,
           sectionId,
@@ -1707,7 +1771,7 @@ export class SessionsStore extends Store<SessionsState> {
         const thread = this.state.threads[id];
         const section =
           this.state.sections.find((entry) => entry.id === sectionId) ?? null;
-        if (thread)
+        if (thread && thread.section === previous?.section)
           this.update({
             ...this.state,
             threads: { ...this.state.threads, [id]: { ...thread, section } },
@@ -1718,12 +1782,95 @@ export class SessionsStore extends Store<SessionsState> {
       }
     });
   }
-  setSectionFilter(sectionFilter: string): Promise<void> {
+  private resetSectionPagination(): void {
     this.sectionGeneration++;
     this.historyInitialized = false;
     this.historyNeedsRestart = false;
     this.historyCursors.clear();
     this.historyExclusions = undefined;
+  }
+  private syncSectionChange(id: string, sectionId: string | null): void {
+    if (!this.visibleServerId(id)) return;
+    const thread = this.state.threads[id];
+    const section =
+      sectionId === null
+        ? null
+        : (this.state.sections.find((entry) => entry.id === sectionId) ??
+          (thread?.section?.id === sectionId ? thread.section : undefined));
+    const filter = this.state.sectionFilter;
+    const listed =
+      filter === "all" ||
+      (filter === "unsectioned" ? sectionId === null : sectionId === filter);
+    this.resetSectionPagination();
+    this.update({
+      ...this.state,
+      threads:
+        thread && section !== undefined
+          ? {
+              ...this.state.threads,
+              [id]: {
+                ...thread,
+                section,
+                sectionEnteredAt:
+                  (thread.section?.id ?? null) === sectionId
+                    ? thread.sectionEnteredAt
+                    : null,
+              },
+            }
+          : this.state.threads,
+      listIds: listed
+        ? this.state.listIds
+        : this.state.listIds.filter((threadId) => threadId !== id),
+      nextCursor: null,
+      historyLoading: false,
+      historyError: null,
+      historyComplete: false,
+    });
+    void this.rememberLock(this.listLock(), this.list(false)).catch(() => {});
+    if (section === undefined) void this.loadSections();
+    if (thread) void this.readSectionChange(id, sectionId);
+  }
+  private async readSectionChange(
+    id: string,
+    sectionId: string | null,
+  ): Promise<void> {
+    const epoch = this.connection.getSnapshot().epoch;
+    const read = Symbol();
+    this.sectionMetadataReads.set(id, read);
+    try {
+      const { thread } = await this.connection.client.request("thread/read", {
+        threadId: id,
+        includeTurns: false,
+      });
+      const current = this.state.threads[id];
+      if (
+        !this.current(epoch) ||
+        this.sectionMetadataReads.get(id) !== read ||
+        !this.visibleServerId(id) ||
+        !current ||
+        (thread.section?.id ?? null) !== sectionId
+      )
+        return;
+      this.update({
+        ...this.state,
+        threads: {
+          ...this.state.threads,
+          [id]: {
+            ...current,
+            section: thread.section,
+            sectionEnteredAt: thread.sectionEnteredAt,
+          },
+        },
+      });
+    } catch {
+      // Retain the observed membership until a later list or history read.
+    } finally {
+      if (this.sectionMetadataReads.get(id) === read)
+        this.sectionMetadataReads.delete(id);
+    }
+  }
+  setSectionFilter(sectionFilter: string): Promise<void> {
+    this.resetSectionPagination();
     this.update({
       ...this.state,
       sectionFilter,

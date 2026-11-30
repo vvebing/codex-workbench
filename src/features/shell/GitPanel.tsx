@@ -261,7 +261,7 @@ function GitPanelContents({
                           }}
                         >
                           <File size={14} className="text-muted" />
-                          <span className="min-w-0 [overflow-wrap:anywhere]">
+                          <span className="min-w-0 truncate">
                             {file.path.split("/").at(-1)}
                           </span>
                           <span className="min-w-0 flex-1 truncate text-meta text-muted">

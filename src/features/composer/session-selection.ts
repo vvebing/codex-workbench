@@ -1,6 +1,7 @@
 import type { SessionsState } from "../sessions/state";
 import type { Turn } from "../../generated/v2/Turn";
 import { activeTurn } from "../conversation/activity";
+import { visibleAgentMessageText } from "../conversation/agent-message";
 
 const turnControls = new WeakMap<Turn, unknown[]>();
 function controls(turn: Turn) {
@@ -9,7 +10,9 @@ function controls(turn: Turn) {
     value = turn.items.flatMap((item): unknown[] =>
       item.type === "collabAgentToolCall" || item.type === "subAgentActivity"
         ? [item]
-        : item.type === "agentMessage" && item.questions?.length
+        : item.type === "agentMessage" &&
+            item.questions?.length &&
+            visibleAgentMessageText(item) !== null
           ? [item.id, item.questions]
           : item.type === "userMessage"
             ? [item]

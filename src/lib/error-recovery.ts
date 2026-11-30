@@ -69,6 +69,12 @@ export function errorRecovery(error: unknown): string | null {
       return t(
         "所选模型不可用。请刷新模型列表并选择当前环境支持的模型后重试。",
       );
+    case "apiKeySpendLimitExceeded":
+      return t("该 API Key 已达到支出上限。请联系密钥管理员核对额度。");
+    case "projectSpendLimitExceeded":
+      return t("该 API 项目已达到支出上限。请联系项目管理员核对预算。");
+    case "organizationSpendLimitExceeded":
+      return t("该 API 组织已达到支出上限。请联系组织管理员核对预算。");
     case "policyCapacityUnavailable":
       return t(
         "当前策略下暂时没有可用容量。请稍后重试，或联系管理员核对可用模型与受管策略。",

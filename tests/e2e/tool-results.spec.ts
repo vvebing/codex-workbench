@@ -12,6 +12,7 @@ const data = {
 const raw = JSON.stringify(data);
 const item: Extract<ThreadItem, { type: "mcpToolCall" }> = {
   type: "mcpToolCall",
+  environmentId: null,
   id: "glab-json",
   server: "glab",
   tool: "glab_api",
@@ -200,6 +201,7 @@ const crossTypeItems: ThreadItem[] = [
       },
       { type: "input_image", image_url: imageUrl },
       { type: "input_audio", audio_url: audioUrl },
+      { type: "input_audio", file_id: "file-tool-audio" },
       { type: "input_text", text: longOutput },
     ],
   },
@@ -329,7 +331,7 @@ test.beforeEach(async ({ page }) => {
           content: [
             {
               type: "text",
-              text: "### 检查结果\n\n**验证通过**\n\n| 项目 | 结果 |\n| --- | --- |\n| 布局 | 稳定 |\n\n[查看详情](https://example.com/result)",
+              text: "### 检查结果\n\n**验证通过**\n\n| 项目 | 结果 |\n| --- | --- |\n| 布局 | 稳定 |\n\n[查看详情](https://example.com/result)\n\n```sh\necho ok\n```",
             },
           ],
           structuredContent: null,
@@ -406,6 +408,12 @@ for (const width of [1440, 390]) {
     const tool = page.locator('[data-reading-id="glab-json"]');
     await tool.locator(":scope > summary").click();
     await expect(tool.getByText("返回结果", { exact: true })).toBeVisible();
+    await expect(
+      tool.getByRole("button", { name: "复制代码", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      tool.getByRole("button", { name: "复制输出", exact: true }),
+    ).toHaveCount(0);
     const result = tool.locator("code.language-json").nth(1);
     await expect(result).toContainText('"name": "demo-branch"');
     expect((await result.textContent())!.split("\n").length).toBeGreaterThan(
@@ -427,14 +435,28 @@ for (const width of [1440, 390]) {
       ),
     ).toBeLessThanOrEqual(1);
 
-    await tool.getByRole("button", { name: "复制输出", exact: true }).click();
-    const copied = await page.evaluate(
-      () =>
-        (window as unknown as { copiedToolOutput: string }).copiedToolOutput,
-    );
-    expect(copied).toContain(raw);
-    expect(copied).toContain('"request_id": "demo-request"');
+    const copySection = async (label: string, expected: string) => {
+      await tool.getByRole("button", { name: label, exact: true }).click();
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (window as unknown as { copiedToolOutput: string })
+                .copiedToolOutput,
+          ),
+        )
+        .toBe(expected);
+    };
+    await copySection("复制参数", JSON.stringify(item.arguments, null, 2));
+    await copySection("复制结果", raw);
+    await expect(
+      tool.getByRole("button", { name: "复制 JSON", exact: true }),
+    ).toHaveCount(0);
     await tool.getByText("结构化结果", { exact: true }).click();
+    await copySection(
+      "复制 JSON",
+      JSON.stringify(item.result?.structuredContent, null, 2),
+    );
     await expect(tool.locator("code.language-json").last()).toContainText(
       '"request_id": "demo-request"',
     );
@@ -445,6 +467,9 @@ for (const width of [1440, 390]) {
       markdown.getByRole("heading", { name: "检查结果" }),
     ).toBeVisible();
     await expect(markdown.getByRole("table")).toBeVisible();
+    await expect(
+      markdown.getByRole("button", { name: "复制代码", exact: true }),
+    ).toBeAttached();
     await expect(
       markdown.getByRole("link", { name: "查看详情" }),
     ).toHaveAttribute("href", "https://example.com/result");
@@ -477,11 +502,14 @@ for (const width of [1440, 390]) {
       await row.locator(":scope > summary").click();
       return row;
     };
-    const copy = async (row: import("@playwright/test").Locator) => {
+    const copy = async (
+      row: import("@playwright/test").Locator,
+      name = "复制输出",
+    ) => {
       await page.evaluate(() =>
         Object.assign(window, { copiedToolOutput: null }),
       );
-      await row.getByRole("button", { name: "复制输出", exact: true }).click();
+      await row.getByRole("button", { name, exact: true }).click();
       await expect
         .poll(() =>
           page.evaluate(
@@ -508,7 +536,7 @@ for (const width of [1440, 390]) {
       '<section data-token="RAW_HTML_SENTINEL">',
     );
     await expect(html.locator("section[data-token]")).toHaveCount(0);
-    expect(await copy(html)).toContain(
+    expect(await copy(html, "复制结果")).toContain(
       "<strong>Source remains literal</strong>",
     );
     const precise = await open("function-large-integer");
@@ -551,10 +579,18 @@ for (const width of [1440, 390]) {
       ).toBeVisible();
       await expect(row.locator("audio")).toHaveAttribute("src", audioUrl);
       await expect(row).toContainText("FINAL_OUTPUT_SENTINEL");
-      const copied = await copy(row);
+      const dynamic = id === "dynamic-mixed";
+      const copied = await copy(row, dynamic ? "复制结果" : "复制输出");
       expect(copied).toContain(longOutput);
-      expect(copied).toContain(imageUrl);
-      expect(copied).toContain(audioUrl);
+      if (dynamic) {
+        expect(copied).not.toContain(imageUrl);
+        expect(copied).not.toContain(audioUrl);
+      } else {
+        expect(copied).toContain(imageUrl);
+        expect(copied).toContain(audioUrl);
+        await expect(row.getByText("音频：file-tool-audio")).toBeVisible();
+        expect(copied).toContain("file-tool-audio");
+      }
       const viewport = row
         .getByText(/完整记录 0:/)
         .locator("xpath=ancestor::*[@data-radix-scroll-area-viewport][1]");
@@ -570,6 +606,18 @@ for (const width of [1440, 390]) {
     const failed = await open("dynamic-failure");
     await expect(failed).toHaveAttribute("data-status", "failed");
     await expect(
+      failed.getByRole("button", { name: "复制代码", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      failed.getByRole("button", { name: "复制参数", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      failed.getByRole("button", { name: "复制错误", exact: true }),
+    ).toHaveCount(0);
+    expect(await copy(failed, "复制结果")).toBe(
+      "### Failure details\n\nPartial output remains available.",
+    );
+    await expect(
       failed.getByRole("heading", { name: "Failure details" }),
     ).toBeVisible();
     const partial = await open("mcp-partial-error");
@@ -577,12 +625,15 @@ for (const width of [1440, 390]) {
     await expect(
       partial.getByRole("heading", { name: "Partial MCP report" }),
     ).toBeVisible();
-    expect(await copy(partial)).toContain("Useful partial result.");
+    expect(await copy(partial, "复制结果")).toBe(
+      "### Partial MCP report\n\nUseful partial result.",
+    );
+    expect(await copy(partial, "复制错误")).toBe("工具调用失败：保留部分结果");
     const plain = await open("mcp-plain-resource");
     await expect(plain.getByRole("heading")).toHaveCount(0);
     await expect(plain).toContainText("# Literal heading");
     await expect(plain).toContainText("**literal emphasis**");
-    expect(await copy(plain)).toContain(longOutput);
+    expect(await copy(plain, "复制结果")).toContain(longOutput);
     const search = await open("search-results");
     await expect(search).toContainText("important needle");
     await expect(search).toContainText("https://example.com/search-source");

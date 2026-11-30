@@ -127,6 +127,12 @@ export class ConnectionStore extends Store<ConnectionState> {
           void this.loadRateLimits(true);
           break;
         case "account/updated":
+          if (event.params.reason === "workspaceRoutingReady") {
+            this.limitsRead++;
+            void this.loadAccount(true);
+            void this.loadRateLimits(true);
+            break;
+          }
           this.accountVersion++;
           this.resetKeys.clear();
           this.limitsRead++;
@@ -188,7 +194,7 @@ export class ConnectionStore extends Store<ConnectionState> {
       notices: this.state.notices.filter((notice) => notice.id !== id),
     });
   }
-  async loadAccount(): Promise<void> {
+  async loadAccount(sameOwner = false): Promise<void> {
     const generation = this.generation,
       epoch = this.state.epoch,
       read = ++this.accountRead;
@@ -197,13 +203,11 @@ export class ConnectionStore extends Store<ConnectionState> {
       epoch === this.state.epoch &&
       read === this.accountRead;
     try {
-      const details = await this.client.request<GetAccountResponse>(
-        "account/read",
-        {},
-      );
+      const details = await this.client.request("account/read", {});
       const { account } = details;
       if (current()) {
         if (
+          !sameOwner &&
           this.state.accountDetails &&
           JSON.stringify(this.state.accountDetails) !== JSON.stringify(details)
         ) {
@@ -225,7 +229,7 @@ export class ConnectionStore extends Store<ConnectionState> {
         });
       }
     } catch {
-      if (current())
+      if (current() && (!sameOwner || !this.state.accountDetails))
         this.update({
           ...this.state,
           account: t("账号暂时不可用"),

@@ -5,9 +5,11 @@ import { Markdown } from "./Markdown";
 export const ToolText = memo(function ToolText({
   text,
   mimeType,
+  copyJson = true,
 }: {
   text: string;
   mimeType?: string;
+  copyJson?: boolean;
 }) {
   const presentation = useMemo(() => {
     const mime = mimeType?.split(";")[0].trim().toLowerCase();
@@ -52,7 +54,11 @@ export const ToolText = memo(function ToolText({
           {text}
         </pre>
       ) : (
-        <Markdown text={presentation.text} preserveLineBreaks />
+        <Markdown
+          text={presentation.text}
+          preserveLineBreaks
+          copyCode={copyJson || presentation.format !== "json"}
+        />
       )}
     </div>
   );

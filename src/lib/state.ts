@@ -3,6 +3,7 @@ import type { TitledThread as Thread } from "../features/sessions/thread-title";
 import type { TurnPlanStep } from "../generated/v2/TurnPlanStep";
 import type { Turn } from "../generated/v2/Turn";
 import type { ThreadItem } from "../generated/v2/ThreadItem";
+import type { AgentMessageModeration } from "../generated/v2/AgentMessageModeration";
 import type { ThreadTokenUsage } from "../generated/v2/ThreadTokenUsage";
 import type { RpcNotification } from "./rpc";
 import { validItemTime } from "../features/conversation/operation-timing";
@@ -88,6 +89,22 @@ function placeholderTurn(id: string): Turn {
     durationMs: null,
   };
 }
+function mergeAgentModeration(
+  old: AgentMessageModeration | null | undefined,
+  incoming: AgentMessageModeration | null | undefined,
+  fromCompletion = false,
+): AgentMessageModeration | null {
+  // Only a fresh completion may reveal an answer hidden by a prior display instruction.
+  if (
+    !fromCompletion &&
+    incoming?.display?.mode === "show" &&
+    old?.display &&
+    old.display.mode !== "show"
+  )
+    return old;
+  if (incoming?.display != null) return incoming;
+  return old?.display != null ? old : (incoming ?? old ?? null);
+}
 function mergeItems(
   current: ThreadItem[],
   incoming: ThreadItem[],
@@ -111,10 +128,13 @@ function mergeItems(
     }
     const old = result[index];
     // An in-flight resume snapshot may precede already received stream deltas.
-    if (
-      (old.type === "agentMessage" && item.type === "agentMessage") ||
-      (old.type === "plan" && item.type === "plan")
-    ) {
+    if (old.type === "agentMessage" && item.type === "agentMessage") {
+      result[index] = {
+        ...item,
+        text: old.text.startsWith(item.text) ? old.text : item.text,
+        moderation: mergeAgentModeration(old.moderation, item.moderation),
+      };
+    } else if (old.type === "plan" && item.type === "plan") {
       result[index] = {
         ...item,
         text: old.text.startsWith(item.text) ? old.text : item.text,
@@ -511,6 +531,15 @@ export function reduceNotification(
         event.method === "item/completed" || !old
           ? {
               ...item,
+              ...(item.type === "agentMessage" && old?.type === "agentMessage"
+                ? {
+                    moderation: mergeAgentModeration(
+                      old.moderation,
+                      item.moderation,
+                      true,
+                    ),
+                  }
+                : {}),
               ...(item.startedAtMs == null && validItemTime(old?.startedAtMs)
                 ? { startedAtMs: old.startedAtMs }
                 : {}),
@@ -535,6 +564,7 @@ export function reduceNotification(
                 id: itemId,
                 text: "",
                 phase: null,
+                moderation: null,
                 memoryCitation: null,
                 delivery: null,
                 questions: null,

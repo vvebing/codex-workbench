@@ -82,6 +82,7 @@ import {
   isTimelineProgress,
 } from "./model";
 import { CopyAnswer } from "./CopyAnswer";
+import { agentMessageNotice, visibleAgentMessageText } from "./agent-message";
 import {
   conversationExecuting,
   turnStatusLabel,
@@ -761,7 +762,10 @@ function TurnContent({
             return [...item.summary, ...item.content].some((text) =>
               text.trim(),
             );
-          if (item.type === "agentMessage") return !!item.text.trim();
+          if (item.type === "agentMessage")
+            return !!(
+              visibleAgentMessageText(item)?.trim() || agentMessageNotice(item)
+            );
           return true;
         }),
       ),
@@ -875,6 +879,12 @@ function TurnContent({
                 </>
               )}
               <AnimatedDisclosure
+                key={
+                  group[0].type === "agentMessage" &&
+                  visibleAgentMessageText(group[0]) === null
+                    ? "moderated"
+                    : undefined
+                }
                 id={progress[index] ? `${id}-${index}` : undefined}
                 open={!progress[index] || !collapsed || exceptional[index] > 0}
                 animate={
@@ -922,7 +932,9 @@ export const Item = memo(function Item({
 }) {
   useTranslation();
   if (item.type === "agentMessage") {
-    if (!item.text.trim()) return null;
+    const text = visibleAgentMessageText(item);
+    const notice = agentMessageNotice(item);
+    if (!text?.trim() && !notice) return null;
     return (
       <article
         data-reading-id={item.id}
@@ -936,7 +948,12 @@ export const Item = memo(function Item({
         {!hideDivider && (item.phase === "final_answer" || action) && (
           <hr className="mb-5 border-0 border-t border-border" />
         )}
-        <Markdown text={item.text} streaming={streaming} />
+        {text?.trim() && <Markdown text={text} streaming={streaming} />}
+        {notice && (
+          <p role="status" className="text-control text-muted">
+            {notice}
+          </p>
+        )}
         {action}
       </article>
     );
@@ -1811,9 +1828,11 @@ function TurnFooter({
                 item.type === "agentMessage" &&
                 !isTimelineProgress(item, turn.items),
             );
-          return answer?.type === "agentMessage" ? (
-            <CopyAnswer text={answer.text} />
-          ) : null;
+          const text =
+            answer?.type === "agentMessage"
+              ? visibleAgentMessageText(answer)
+              : null;
+          return text?.trim() ? <CopyAnswer text={text} /> : null;
         })()}
     </footer>
   );

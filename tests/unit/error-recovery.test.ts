@@ -58,6 +58,14 @@ describe("structured error recovery", () => {
     },
   );
 
+  it.each([
+    ["apiKeySpendLimitExceeded", "密钥管理员"],
+    ["projectSpendLimitExceeded", "项目管理员"],
+    ["organizationSpendLimitExceeded", "组织管理员"],
+  ])("explains the spend limit scope for %s", (codexErrorInfo, admin) => {
+    expect(errorRecovery({ codexErrorInfo })).toContain(admin);
+  });
+
   it("keeps unknown and malformed errors on their normal fallback", () => {
     for (const value of [
       undefined,

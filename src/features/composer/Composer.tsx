@@ -406,6 +406,13 @@ export const Composer = memo(function Composer({
             <LoaderCircle size={12} className="animate-spin" />
             <span>{t("正在确认会话是否可写…")}</span>
           </>
+        ) : access === "releasing" ? (
+          <>
+            <LoaderCircle size={12} className="animate-spin" />
+            <span>{t("正在释放会话 · 等待所有订阅结束且会话空闲")}</span>
+          </>
+        ) : access === "released" ? (
+          <span>{t("已释放会话 · 发送消息时重新打开会话")}</span>
         ) : access === "viewing" ? (
           <span>
             {localDraft

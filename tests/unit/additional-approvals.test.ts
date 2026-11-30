@@ -56,6 +56,7 @@ const form: RpcRequest = {
     threadId: "child",
     turnId: null,
     serverName: "mcp",
+    environmentId: null,
     mode: "form",
     _meta: null,
     message: "Please answer",
@@ -63,6 +64,35 @@ const form: RpcRequest = {
   },
 };
 describe("permission and MCP approval validation", () => {
+  it("only allows one-time decisions for human command approvals", () => {
+    const request = {
+      id: "human",
+      method: "item/commandExecution/requestApproval",
+      params: {
+        kind: "humanCommand",
+        threadId: "thread",
+        turnId: "turn",
+        itemId: "item",
+        startedAtMs: 0,
+        environmentId: null,
+        proposedExecpolicyAmendment: ["pwd"],
+      },
+    } satisfies RpcRequest;
+    expect(validApprovalResponse(request, { decision: "accept" })).toBe(true);
+    expect(validApprovalResponse(request, { decision: "decline" })).toBe(true);
+    expect(validApprovalResponse(request, { decision: "cancel" })).toBe(true);
+    expect(
+      validApprovalResponse(request, { decision: "acceptForSession" }),
+    ).toBe(false);
+    expect(
+      validApprovalResponse(request, {
+        decision: {
+          acceptWithExecpolicyAmendment: { execpolicy_amendment: ["pwd"] },
+        },
+      }),
+    ).toBe(false);
+  });
+
   it("explains constraints and permits empty strings as actual values", () => {
     expect(fieldConstraints({ type: "string", minLength: 3 })).toBe(
       "至少 3 个字符",
@@ -195,6 +225,7 @@ describe("permission and MCP approval validation", () => {
         threadId: "child",
         turnId: "turn",
         serverName: "mcp",
+        environmentId: null,
         mode: "url",
         _meta: null,
         message: "Confirm",

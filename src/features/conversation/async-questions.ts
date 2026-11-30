@@ -1,6 +1,7 @@
 import { t } from "../../lib/i18n";
 import type { Thread } from "../../generated/v2/Thread";
 import type { ThreadItem } from "../../generated/v2/ThreadItem";
+import { visibleAgentMessageText } from "./agent-message";
 
 export type QuestionMessage = Extract<ThreadItem, { type: "agentMessage" }>;
 
@@ -9,7 +10,11 @@ export function pendingAsyncQuestions(thread: Thread): QuestionMessage[] {
   const pending: QuestionMessage[] = [];
   for (const turn of thread.turns) {
     for (const item of turn.items) {
-      if (item.type === "agentMessage" && item.questions?.length)
+      if (
+        item.type === "agentMessage" &&
+        item.questions?.length &&
+        visibleAgentMessageText(item) !== null
+      )
         pending.push(item);
       if (item.type !== "userMessage") continue;
       const text = item.content

@@ -28,6 +28,7 @@ describe("prompt directory", () => {
             id: "answer",
             text: "内部回答",
             phase: null,
+            moderation: null,
             memoryCitation: null,
             delivery: null,
             questions: null,

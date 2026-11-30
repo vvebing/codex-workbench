@@ -3,6 +3,7 @@ import type { ThreadItem } from "../../generated/v2/ThreadItem";
 import type { Thread } from "../../generated/v2/Thread";
 import type { CollabAgentStatus } from "../../generated/v2/CollabAgentStatus";
 import { commandTitle } from "./operation";
+import { agentMessageNotice, visibleAgentMessageText } from "./agent-message";
 
 export interface AgentTaskModel {
   id: string;
@@ -180,9 +181,13 @@ export function latestAgentActivity(thread: Thread): string {
         });
       case "webSearch":
         return t("搜索 {{value0}}", { value0: item.query });
-      case "agentMessage":
-        if (item.text.trim()) return item.text;
+      case "agentMessage": {
+        const text = visibleAgentMessageText(item);
+        if (text?.trim()) return text;
+        const notice = agentMessageNotice(item);
+        if (notice) return notice;
         break;
+      }
       case "plan":
         if (item.text.trim()) return item.text;
         break;

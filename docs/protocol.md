@@ -2,15 +2,15 @@
 
 工作台的请求类型以 [`src/generated/`](../src/generated/ClientRequest.ts) 为准。[功能范围](app-server-coverage.md)说明产品入口，[接口逐项清单](app-server-interface-matrix.md)提供字段、响应类型和调用位置。类型声明和静态调用数量不等于目标环境的功能保证。
 
-当前快照由 Codex CLI **0.166.0** 的 `codex app-server generate-ts --out ./src/generated` 生成，未包含 `--experimental` 的额外方法与字段。握手声明 `experimentalApi` 与生成实验类型是两件事。
+当前快照由 Codex CLI **0.172.0** 的 `codex app-server generate-ts --out ./src/generated` 生成，未包含 `--experimental` 的额外方法与字段。握手声明 `experimentalApi` 与生成实验类型是两件事。
 
 ## 连接与请求
 
-[`RpcClient`](../src/lib/rpc.ts) 为每条连接执行一次 `initialize`，响应后发送 `initialized`，再开放业务请求。客户端声明 `experimentalApi: true`、`requestAttestation: false`；能力声明不改变服务端功能开关或账户权限。
+[`CodexClient`](../src/lib/rpc.ts) 为每条连接执行一次 `initialize`，响应后发送 `initialized`，再开放业务请求。客户端声明 `experimentalApi: true`、`requestAttestation: false` 和 `requiredHumanApproval: true`。人工命令审批只返回用户当次明确选择的决定。
 
 业务方法和参数由 `ClientRequest` 派生的联合元组约束。无参数方法保留 `undefined`，序列化时省略 `params`；需要空对象的方法显式传 `{}`。省略、空对象与 `null` 的含义由具体协议类型决定。
 
-响应泛型由调用方声明，传输层不执行完整 JSON Schema 校验。消费者需要校验实际使用的字段，并分别处理方法不存在、认证、策略、参数和其他错误。连接能力记录来自真实调用证据，重新连接后重置。
+RPC 默认从方法名推导响应类型，映射与接口矩阵由同一脚本生成。既有调用可以继续显式声明响应泛型。传输层只检查消息结构。消费者需要校验实际使用的字段，并分别处理方法不存在、认证、策略、参数和其他错误。连接能力记录来自真实调用证据，重新连接后重置。
 
 客户端请求 ID 与服务端请求 ID 分开处理。连接作用域、代次与请求序号用于隔离迟到响应，避免旧连接结果覆盖当前状态。
 

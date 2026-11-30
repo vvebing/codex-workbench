@@ -339,6 +339,11 @@ function EnvironmentPanels({
           <EnvironmentTools
             connection={connection}
             cwd={thread?.cwd}
+            threadId={
+              selectedId && !state.localDrafts[selectedId]
+                ? thread?.id
+                : undefined
+            }
             group="integrations"
             onInsertApp={
               selectedId

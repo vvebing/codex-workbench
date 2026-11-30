@@ -235,11 +235,23 @@ test("environment account device login is cancellable and logout requires confir
     .toBe(true);
 });
 
-test("environment tools load effective configuration and complete MCP authorization", async ({
+test("environment tools load effective configuration, list provider models, and complete MCP authorization", async ({
   page,
 }) => {
   await openThread(page);
   const dialog = await settings(page, "模型与权限");
+  const providers = dialog.locator("section").filter({
+    has: page.getByRole("heading", { name: "模型提供方", exact: true }),
+  });
+  await providers.getByRole("button", { name: "刷新", exact: true }).click();
+  await expect(providers.getByText(/Mock Provider.*默认提供方/)).toBeVisible();
+  await providers
+    .getByRole("button", { name: "查看模型", exact: true })
+    .click();
+  await expect(providers.getByText(/Mock Codex · 演示/)).toBeVisible();
+  expect(
+    server.requestLog.find((entry) => entry.params?.modelProvider === "mock"),
+  ).toMatchObject({ method: "model/list" });
   const config = dialog.locator("section").filter({
     has: page.getByRole("heading", { name: "查看项目生效配置", exact: true }),
   });
@@ -299,7 +311,10 @@ test("environment tools load effective configuration and complete MCP authorizat
     method: "mcpServer/oauthLogin/completed",
     params: {
       name: "demo-mcp",
-      threadId: null,
+      threadId:
+        server.requestLog.find(
+          (entry) => entry.method === "mcpServer/oauth/login",
+        )?.threadId ?? null,
       loginId: "demo-oauth",
       success: true,
       error: null,

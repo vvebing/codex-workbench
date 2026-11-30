@@ -49,6 +49,7 @@ function MarkdownImage({
 const MarkdownContext = createContext({
   text: "",
   streaming: false,
+  copyCode: true,
 });
 function codeText(node: {
   type: string;
@@ -66,7 +67,7 @@ function CodeBlock({
   ...props
 }: ComponentPropsWithoutRef<"pre"> & ExtraProps) {
   useTranslation();
-  const { text, streaming } = useContext(MarkdownContext);
+  const { text, streaming, copyCode } = useContext(MarkdownContext);
   const fillTerminal = useTerminalCommand();
   const [message, setMessage] = useState("");
   const [filled, setFilled] = useState(false);
@@ -114,52 +115,56 @@ function CodeBlock({
   }
   return (
     <div className="group/code relative my-4 rounded-lg border border-border bg-surface first:mt-0 last:mb-0">
-      <div className="absolute z-10 top-1.5 right-2 flex items-center gap-1 rounded-md bg-elevated opacity-0 [@media(hover:none)]:opacity-100 group-hover/code:opacity-100 group-focus-within/code:opacity-100">
-        {fillTerminal && command && (
-          <Button
-            size="sm"
-            variant="quiet"
-            data-slot="terminal-code-action"
-            className="gap-1 px-2 text-meta"
-            aria-label={t("填入终端")}
-            title={t("填入项目终端，按 Enter 后执行")}
-            onClick={() => {
-              if (!fillTerminal(command)) return;
-              setFilled(true);
-              window.setTimeout(() => setFilled(false), 2000);
-            }}
-          >
-            <TerminalSquare size={14} />
-            <span aria-live="polite">
-              {filled ? t("已填入终端") : t("填入终端")}
-            </span>
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="quiet"
-          className="min-w-8 gap-1 px-1 text-meta [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
-          aria-label={t("复制代码")}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(source);
-              setMessage("已复制");
-            } catch {
-              setMessage("复制失败");
-            }
-            window.setTimeout(() => setMessage(""), 2000);
-          }}
-        >
-          {message === "已复制" ? <Check size={14} /> : <Copy size={14} />}
-          <span aria-live="polite" className="empty:hidden">
-            {message ? t(message) : ""}
-          </span>
-        </Button>
-      </div>
+      {(copyCode || (fillTerminal && command)) && (
+        <div className="absolute z-10 top-1.5 right-2 flex items-center gap-1 rounded-md bg-elevated opacity-0 [@media(hover:none)]:opacity-100 group-hover/code:opacity-100 group-focus-within/code:opacity-100">
+          {fillTerminal && command && (
+            <Button
+              size="sm"
+              variant="quiet"
+              data-slot="terminal-code-action"
+              className="gap-1 px-2 text-meta"
+              aria-label={t("填入终端")}
+              title={t("填入项目终端，按 Enter 后执行")}
+              onClick={() => {
+                if (!fillTerminal(command)) return;
+                setFilled(true);
+                window.setTimeout(() => setFilled(false), 2000);
+              }}
+            >
+              <TerminalSquare size={14} />
+              <span aria-live="polite">
+                {filled ? t("已填入终端") : t("填入终端")}
+              </span>
+            </Button>
+          )}
+          {copyCode && (
+            <Button
+              size="sm"
+              variant="quiet"
+              className="min-w-8 gap-1 px-1 text-meta [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
+              aria-label={t("复制代码")}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(source);
+                  setMessage("已复制");
+                } catch {
+                  setMessage("复制失败");
+                }
+                window.setTimeout(() => setMessage(""), 2000);
+              }}
+            >
+              {message === "已复制" ? <Check size={14} /> : <Copy size={14} />}
+              <span aria-live="polite" className="empty:hidden">
+                {message ? t(message) : ""}
+              </span>
+            </Button>
+          )}
+        </div>
+      )}
       <ScrollArea scrollChaining orientation="both">
         <pre
           {...props}
-          className={`m-0 p-4 text-code leading-code ${fillTerminal && command ? "pr-40" : "pr-14"}`}
+          className={`m-0 p-4 text-code leading-code ${fillTerminal && command ? "pr-40" : copyCode ? "pr-14" : ""}`}
         >
           {children}
         </pre>
@@ -189,15 +194,20 @@ export const Markdown = memo(function Markdown({
   text,
   streaming = false,
   preserveLineBreaks = false,
+  copyCode = true,
   imageComponent,
 }: {
   text: string;
   streaming?: boolean;
   preserveLineBreaks?: boolean;
+  copyCode?: boolean;
   imageComponent?: ComponentType<ComponentPropsWithoutRef<"img"> & ExtraProps>;
 }) {
   useTranslation();
-  const value = useMemo(() => ({ text, streaming }), [text, streaming]);
+  const value = useMemo(
+    () => ({ text, streaming, copyCode }),
+    [text, streaming, copyCode],
+  );
   const components = useMemo(
     () => ({
       pre: CodeBlock,

@@ -22,7 +22,13 @@ export const capabilityGroups: { title: string; methods: RpcMethod[] }[] = [
     get title() {
       return t("环境配置");
     },
-    methods: ["config/read", "config/value/write", "configRequirements/read"],
+    methods: [
+      "config/read",
+      "config/value/write",
+      "configRequirements/read",
+      "modelProvider/list",
+      "model/list",
+    ],
   },
   {
     get title() {

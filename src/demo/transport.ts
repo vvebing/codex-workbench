@@ -247,6 +247,20 @@ export class DemoService {
         };
       case "model/list":
         return { data: [DEMO_MODEL], nextCursor: null };
+      case "modelProvider/list":
+        return {
+          data: [
+            {
+              id: "demo",
+              name: t("DemoBrowser (simulated)"),
+              canEdit: false,
+              baseUrl: null,
+              settings: { type: "openai" },
+            },
+          ],
+          defaultProviderId: "demo",
+          canChangeDefault: false,
+        };
       case "account/read":
         return {
           account: {
@@ -359,8 +373,16 @@ export class DemoService {
       }
       case "thread/resume":
         return configuration(this.getThread(p.threadId));
-      case "thread/unsubscribe":
-        return {};
+      case "thread/unsubscribe": {
+        const thread = this.getThread(p.threadId);
+        thread.status = { type: "notLoaded" };
+        this.notify("thread/status/changed", {
+          threadId: thread.id,
+          status: thread.status,
+        });
+        this.notify("thread/closed", { threadId: thread.id });
+        return { status: "unsubscribed" };
+      }
       case "thread/start": {
         const cwd = asString(p.cwd) || DEMO_PROJECTS[0];
         if (!DEMO_PROJECTS.includes(cwd))

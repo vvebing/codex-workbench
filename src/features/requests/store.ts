@@ -97,6 +97,13 @@ export function validApprovalResponse(
     !advertised.some((value) => same(value, decision))
   )
     return false;
+  if (
+    request.method === "item/commandExecution/requestApproval" &&
+    request.params.kind === "humanCommand"
+  )
+    return (
+      decision === "accept" || decision === "decline" || decision === "cancel"
+    );
   if (typeof decision === "string")
     return ["accept", "acceptForSession", "decline", "cancel"].includes(
       decision,

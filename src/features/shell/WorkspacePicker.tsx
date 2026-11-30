@@ -341,9 +341,7 @@ export function WorkspacePicker({
                   className="flex min-h-10 w-full items-center gap-2 rounded px-2 py-2 text-left text-caption hover:bg-hover"
                 >
                   <Folder size={15} className="shrink-0 text-muted" />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {name}
-                  </span>
+                  <span className="min-w-0 truncate">{name}</span>
                 </button>
               ))
             )}

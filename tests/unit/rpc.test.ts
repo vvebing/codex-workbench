@@ -1,6 +1,15 @@
 import i18n from "../../src/lib/i18n";
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  beforeEach,
+  afterEach,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  vi,
+} from "vitest";
 import { CodexClient, RpcError, type SocketLike } from "../../src/lib/rpc";
+import type { TurnStartResponse } from "../../src/generated/v2/TurnStartResponse";
 
 // RPC transport fixtures explicitly assert English diagnostics.
 beforeEach(async () => {
@@ -97,7 +106,11 @@ describe("CodexClient", () => {
       "Not connected",
     );
     socket.receive({ type: "bridge/ready" });
-    expect(socket.sent[1]).toMatchObject({ id: 1, method: "initialize" });
+    expect(socket.sent[1]).toMatchObject({
+      id: 1,
+      method: "initialize",
+      params: { capabilities: { requiredHumanApproval: true } },
+    });
     expect(socket.sent).toHaveLength(2);
     socket.receive({ type: "bridge/ready" });
     expect(socket.sent).toHaveLength(2);
@@ -112,6 +125,7 @@ describe("CodexClient", () => {
     await ready();
     const first = client.request<{ value: number }>("thread/list", {});
     const second = client.request("turn/start", { threadId: "t", input: [] });
+    expectTypeOf(second).toEqualTypeOf<Promise<TurnStartResponse>>();
     const rejected = expect(second).rejects.toMatchObject({
       code: -32001,
       data: { retry: true },

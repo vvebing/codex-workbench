@@ -5,6 +5,7 @@ import type { ServerNotification } from "../generated/ServerNotification";
 import type { ServerRequest } from "../generated/ServerRequest";
 import type { ClientRequest } from "../generated/ClientRequest";
 import { CapabilityStore } from "./capabilities";
+import type { RpcResponses } from "./rpc-responses";
 
 export type RpcMethod = Exclude<ClientRequest["method"], "initialize">;
 export type RpcParams<M extends RpcMethod> = Extract<
@@ -221,7 +222,11 @@ export class CodexClient {
               version: "0.1.0",
             },
             // App discovery and other explicitly exposed tools require this capability.
-            capabilities: { experimentalApi: true, requestAttestation: false },
+            capabilities: {
+              experimentalApi: true,
+              requestAttestation: false,
+              requiredHumanApproval: true,
+            },
           };
           void this.dispatch("initialize", params)
             .then((result) => {
@@ -253,6 +258,10 @@ export class CodexClient {
     this.terminate(new Error(t("Disconnected.")));
   }
 
+  request<M extends RpcMethod>(
+    ...call: RpcCall<M> & [method: M, ...params: unknown[]]
+  ): Promise<RpcResponses[M]>;
+  request<T>(...call: RpcCall): Promise<T>;
   request<T>(...[method, params]: RpcCall): Promise<T> {
     if (this.status !== "connected")
       return Promise.reject(new Error(t("Not connected to app-server.")));

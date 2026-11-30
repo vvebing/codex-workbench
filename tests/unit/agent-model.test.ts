@@ -146,6 +146,7 @@ it("summarizes the latest actual commentary and tool activity", () => {
     id: "message",
     text: "正在检查事件协议",
     phase: "commentary",
+    moderation: null,
     memoryCitation: null,
     delivery: null,
     questions: null,

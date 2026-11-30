@@ -112,7 +112,7 @@ describe("account and connection notices", () => {
     listener.mockClear();
     notify({
       method: "account/updated",
-      params: { authMode: null, planType: null },
+      params: { authMode: null, planType: null, reason: null },
     });
     await Promise.resolve();
     expect(connection.getSnapshot().account).toBe("API key");
@@ -155,7 +155,7 @@ describe("account and connection notices", () => {
     );
     notify({
       method: "account/updated",
-      params: { authMode: null, planType: null },
+      params: { authMode: null, planType: null, reason: null },
     });
     resolve({ ...snapshot, ordinaryUsageAllowed: false });
     await pending;
@@ -485,6 +485,40 @@ describe("reset credit mutation", () => {
     expect(listener).not.toHaveBeenCalled();
     expect(connection.getSnapshot().rateLimitResetStatus).toBe("unsupported");
   });
+  it("refreshes routing metadata without invalidating an in-flight reset", async () => {
+    const { connection, listener, notify } = await readyReset();
+    let finish!: (value: unknown) => void;
+    listener.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const details = connection.getSnapshot().accountDetails!;
+    const routed = {
+      ...details,
+      account: { ...details.account, workspaceName: "Routed workspace" },
+    };
+    listener.mockImplementation(async (...[method]) =>
+      method === "account/read" ? routed : creditSnapshot,
+    );
+    const pending = connection.consumeRateLimitResetCredit("credit-1");
+    notify({
+      method: "account/updated",
+      params: {
+        authMode: null,
+        planType: null,
+        reason: "workspaceRoutingReady",
+      },
+    });
+    expect(connection.getSnapshot().rateLimitResetStatus).toBe("consuming");
+    await vi.waitFor(() =>
+      expect(connection.getSnapshot().accountDetails).toEqual(routed),
+    );
+    finish({ outcome: "reset" });
+    await pending;
+    expect(connection.getSnapshot().rateLimitResetOutcome).toBe("reset");
+  });
   it("ignores a mutation response after the account changes", async () => {
     const { connection, listener, notify } = await readyReset();
     let resolve!: (value: unknown) => void;
@@ -497,7 +531,7 @@ describe("reset credit mutation", () => {
     const pending = connection.consumeRateLimitResetCredit("credit-1");
     notify({
       method: "account/updated",
-      params: { authMode: null, planType: null },
+      params: { authMode: null, planType: null, reason: null },
     });
     await Promise.resolve();
     resolve({ outcome: "reset" });

@@ -2,6 +2,7 @@ import {
   threadTitle,
   type TitledThread as Thread,
 } from "../sessions/thread-title";
+import { visibleAgentMessageText } from "../conversation/agent-message";
 
 export type SearchMatchSource =
   "Session ID" | "标题" | "摘要" | "工作区" | "已加载对话" | "历史标题";
@@ -39,8 +40,11 @@ export function loadedMessageText(thread: Thread): string[] {
         return item.content.flatMap((part) =>
           part.type === "text" ? [part.text] : [],
         );
-      if (item.type === "agentMessage" || item.type === "plan")
-        return [item.text];
+      if (item.type === "agentMessage") {
+        const text = visibleAgentMessageText(item);
+        return text === null ? [] : [text];
+      }
+      if (item.type === "plan") return [item.text];
       return [];
     }),
   );

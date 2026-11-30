@@ -1,14 +1,14 @@
 # app-server 功能范围
 
-本项目通过 Codex app-server 执行任务。协议类型来自 [`src/generated/`](../src/generated/ClientRequest.ts)，业务接入以实际请求调用为准。仓库协议包含 **109 个客户端方法、10 个服务端请求和 87 个通知**，业务代码调用其中 **70 个客户端方法**。
+本项目通过 Codex app-server 执行任务。协议类型来自 [`src/generated/`](../src/generated/ClientRequest.ts)，业务接入以实际请求调用为准。仓库协议包含 **113 个客户端方法、10 个服务端请求和 89 个通知**，业务代码调用其中 **71 个客户端方法**。
 
 [接口逐项清单](app-server-interface-matrix.md)列出字段、响应类型与源码位置；[协议约定](protocol.md)说明握手、写入、审批和验证边界。静态引用只说明代码接入，不保证目标账户、策略或服务器提供对应能力。
 
-## 已接入：70 个
+## 已接入：71 个
 
 | 产品功能                 | 请求方法                                                                                                                                                                                                                                | 入口与边界                                                                                                                                                                                                  |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 连接与模型（2）          | `initialize`、`model/list`                                                                                                                                                                                                              | 工作环境连接、模型目录分页。声明客户端 experimentalApi 能力以访问应用等接口；不修改服务端实验功能开关。                                                                                                     |
+| 连接与模型（3）          | `initialize`、`model/list`、`modelProvider/list`                                                                                                                                                                                        | 工作环境连接、模型目录分页，以及只读的提供方和对应模型诊断。声明客户端 experimentalApi 能力以访问应用等接口；不修改服务端实验功能开关。                                                                     |
 | 账户（7）                | `account/usage/read`、`account/read`、`account/rateLimits/read`、`account/login/start`、`account/login/cancel`、`account/logout`、`account/rateLimitResetCredit/consume`                                                                | 环境账户与 ChatGPT 工作区、按需会话费用（原生美元、估算金额与积分分别展示）、设备码／浏览器／API Key 登录、退出、套餐与用量、确认使用已有重置机会。用量读取失败不影响连接，不依据百分比或重置时间推断恢复。 |
 | 会话历史与生命周期（13） | `thread/start`、`thread/resume`、`thread/read`、`thread/list`、`thread/turns/list`、`thread/items/list`、`thread/name/set`、`thread/archive`、`thread/unarchive`、`thread/fork`、`thread/revert`、`thread/delete`、`thread/unsubscribe` | 草稿首次发送、历史分页／搜索／补读、重命名、归档、分叉、回滚、永久删除和订阅释放。历史读取遵循服务端声明的 historyMode。                                                                                    |
 | 分类（5）                | `thread/section/move`、`threadSection/create`、`threadSection/delete`、`threadSection/list`、`threadSection/update`                                                                                                                     | 侧栏分类管理；当前协议不支持持久置顶。                                                                                                                                                                      |
@@ -25,9 +25,9 @@
 | 外部配置导入（3）        | `externalAgentConfig/detect`、`externalAgentConfig/import`、`externalAgentConfig/import/readHistories`                                                                                                                                  | 默认只探测所选目录；明确选择后写入，展示进度、完成与历史，支持通知先于响应。                                                                                                                                |
 | 本地诊断（1）            | `feedback/save`                                                                                                                                                                                                                         | 显式保存 ZIP 到环境主机，日志可选；断线不自动重放，页面内保留路径，另用文件接口取回（网页最多 8 MB）。                                                                                                      |
 
-核算：2 + 7 + 13 + 5 + 4 + 1 + 3 + 4 + 10 + 3 + 3 + 3 + 4 + 3 + 3 + 1 = **69**。请求均可在 `src/features/` 和 [`src/lib/rpc.ts`](../src/lib/rpc.ts) 中定位。
+核算：3 + 7 + 13 + 5 + 4 + 1 + 3 + 4 + 10 + 4 + 3 + 3 + 4 + 3 + 3 + 1 = **71**。请求均可在 `src/features/` 和 [`src/lib/rpc.ts`](../src/lib/rpc.ts) 中定位。
 
-## 未提供的接口：39 个
+## 未提供的接口：42 个
 
 | 范围                          | 请求方法                                                                                                                                                                                                                                                                                                                | 产品边界                                                                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -35,6 +35,7 @@
 | 插件与市场（15）              | `marketplace/add`、`marketplace/remove`、`marketplace/upgrade`、`plugin/list`、`plugin/installed`、`plugin/reconcile`、`plugin/read`、`plugin/skill/read`、`plugin/install`、`plugin/uninstall`、`plugin/share/save`、`plugin/share/updateTargets`、`plugin/share/list`、`plugin/share/checkout`、`plugin/share/delete` | 涉及安装来源、权限、依赖、共享对象和磁盘变更，需要单独产品流程；当前展示技能、MCP 与应用即可。                           |
 | MCP 通用资源／工具控制台（2） | `mcpServer/resource/read`、`mcpServer/tool/call`                                                                                                                                                                                                                                                                        | 手工构造任意工具输入与资源读取需要专门表单及权限流程；当前由模型在正常任务中调用。                                       |
 | 特殊账户与提供方（4）         | `account/gatewayOAuth/read`、`account/gatewayOAuth/login`、`account/gatewayOAuth/cancel`、`modelProvider/capabilities/read`                                                                                                                                                                                             | 专用网关登录与提供方能力诊断不是当前三种账户登录方式的必要补充。                                                         |
+| 提供方写入与账户安全（3）     | `modelProvider/config/write`、`modelProvider/default/set`、`account/securitySetup/read`                                                                                                                                                                                                                                 | 提供方信息在设置中只读展示，账户安全设置在服务端管理。                                                                   |
 | 工作区消息与营销操作（2）     | `account/workspaceMessages/read`、`account/sendAddCreditsNudgeEmail`                                                                                                                                                                                                                                                    | 不提供组织消息与营销邮件入口；会话费用已按需接入，不提供累计 Token 活动仪表盘。                                          |
 | 实验功能与权限档案管理（3）   | `experimentalFeature/list`、`experimentalFeature/enablement/set`、`permissionProfile/list`                                                                                                                                                                                                                              | 客户端实验 API 能力声明不等于开启这些服务端功能。当前沿用服务端配置与受管策略，不增加全局实验开关。                      |
 | Windows 沙箱设置（2）         | `windowsSandbox/setupStart`、`windowsSandbox/readiness`                                                                                                                                                                                                                                                                 | 属于宿主机安装／修复流程，当前工作台连接已运行的服务，不管理操作系统设置。                                               |
@@ -42,7 +43,7 @@
 | 辅助写入与反馈（3）           | `config/batchWrite`、`externalAgentConfig/import/recordHistory`、`feedback/upload`                                                                                                                                                                                                                                      | 两项配置使用单值写入即可；导入历史由导入流程产生，不手工伪造；上传反馈需要单独说明收集内容和提交目标。                   |
 | 其他协议请求（3）             | `getConversationSummary`、`gitDiffToRemote`、`getAuthStatus`                                                                                                                                                                                                                                                            | 分别已有当前历史、单轮变更／Git 工作区 diff 和账户读取路径；当前 Git 查询通过 `command/exec`，不调用 `gitDiffToRemote`。 |
 
-核算：2 + **15** + 2 + 4 + 2 + 3 + 2 + 4 + 3 + 3 = **40**。
+核算：1 + 15 + 2 + 4 + 3 + 2 + 3 + 2 + 4 + 3 + 3 = **42**。
 
 ## 文件与 Git
 
@@ -56,7 +57,7 @@ Git 面板通过 `command/exec` 执行固定参数的只读查询，禁用网络
 
 ## 服务端请求与通知
 
-交互界面处理命令审批、文件审批、同步问题、权限审批与 MCP elicitation。其他服务端请求返回未知方法错误，不自动同意。审批选项遵循服务端声明，权限批准限定在申请范围内。
+交互界面处理命令审批、文件审批、同步问题、权限审批与 MCP elicitation。其他服务端请求返回未知方法错误，不自动同意。审批选项遵循服务端声明。人工命令审批仅支持一次性决定，权限批准限定在申请范围内。
 
 通知用于驱动轮次、条目、目标、账户、Hooks 与环境工具状态。`thread/readState/changed` 尚未接入，保留本地完成提醒语义。逐项清单中的处理位置是代码引用，不代表所有通知字段均被消费。项目终端支持 PTY 仿真与尺寸管理；未提供终端跨刷新续接、实时音视频、插件市场安装或通用 MCP 调试控制台。
 

@@ -192,6 +192,7 @@ describe("timeline progress boundaries", () => {
     id,
     phase,
     text: id,
+    moderation: null,
     memoryCitation: null,
     delivery: null,
     questions: null,

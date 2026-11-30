@@ -330,6 +330,7 @@ const asyncQuestion = {
   id: "question",
   text: "Choose",
   phase: "commentary" as const,
+  moderation: null,
   memoryCitation: null,
   delivery: null,
   questions: [{ title: "Preference", options: ["A", "B"] }],

@@ -28,7 +28,11 @@ export function conversationCapabilities({
   const hasContent = !!draft.text.trim() || !!draft.images.length;
   const editable = access !== "occupied";
   const available =
-    connected && access !== "activating" && !sending && !stopping;
+    connected &&
+    access !== "activating" &&
+    access !== "releasing" &&
+    !sending &&
+    !stopping;
   return {
     running,
     executing: conversationExecuting(thread),

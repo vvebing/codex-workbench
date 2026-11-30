@@ -14,6 +14,7 @@ const question = (id: string): QuestionMessage => ({
   id,
   text: "请选择",
   phase: "commentary",
+  moderation: null,
   memoryCitation: null,
   delivery: null,
   questions: [{ title: `偏好 ${id}`, options: ["甲", "乙"] }],

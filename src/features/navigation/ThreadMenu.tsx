@@ -16,6 +16,7 @@ import {
   Pin,
   PinOff,
   RotateCcw,
+  TerminalSquare,
 } from "lucide-react";
 import {
   Button,
@@ -40,6 +41,7 @@ import {
 import { environments } from "../connection/environments";
 import { navigationEnvironmentKey } from "./navigation-state";
 import { navigationPersonalization } from "./navigation-personalization";
+import { conversationExecuting } from "../conversation/activity";
 import { draftHasContent, sessionActions } from "./session-actions";
 export function ThreadMenu({
   thread,
@@ -82,6 +84,7 @@ export function ThreadMenu({
       loading: state.loading,
       archived: !!state.archivedIds[thread.id],
       localDraft: !!state.localDrafts[thread.id],
+      access: state.threadAccess[thread.id],
       sections: state.sections,
       sectionsError: state.sectionsError,
     }),
@@ -89,6 +92,7 @@ export function ThreadMenu({
       a.loading === b.loading &&
       a.archived === b.archived &&
       a.localDraft === b.localDraft &&
+      a.access === b.access &&
       a.sections === b.sections &&
       a.sectionsError === b.sectionsError,
   );
@@ -188,6 +192,27 @@ export function ThreadMenu({
           <FolderInput size={15} />
           {t("移动到分区")}
         </Entry>
+        {!localDraft &&
+          !sessions.archived &&
+          !thread.ephemeral &&
+          (sessions.access === "editable" ||
+            sessions.access === "releasing") && (
+            <Entry
+              disabled={
+                disabled ||
+                sessions.access === "releasing" ||
+                conversationExecuting(thread)
+              }
+              onSelect={() =>
+                void act(() => runtime.sessions.releaseSession(thread.id))
+              }
+            >
+              <TerminalSquare size={15} />
+              {sessions.access === "releasing"
+                ? t("正在释放会话…")
+                : t("释放会话")}
+            </Entry>
+          )}
         <Separator className="m-[5px] h-px bg-border" />
         <Entry
           disabled={disabled || localDraft}

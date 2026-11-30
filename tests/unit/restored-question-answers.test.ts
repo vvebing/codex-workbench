@@ -37,6 +37,7 @@ const message = (id: string): ThreadItem => ({
   id,
   text: id,
   phase: null,
+  moderation: null,
   memoryCitation: null,
   delivery: null,
   questions: null,

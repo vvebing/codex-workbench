@@ -17,6 +17,7 @@ export const agent = (text: string): ThreadItem => ({
   id: crypto.randomUUID(),
   text,
   phase: "final_answer",
+  moderation: null,
   memoryCitation: null,
   delivery: null,
   questions: null,
