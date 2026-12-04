@@ -7,6 +7,7 @@ export interface Reference {
   value: string;
   name: string;
   path: string;
+  description?: string;
 }
 
 export function textDocument(text: string): JSONContent {
@@ -30,7 +31,7 @@ export function documentSkills(doc: ProseMirrorNode) {
   doc.descendants((node) => {
     if (node.type.name === "reference" && node.attrs.kind === "skill") {
       const { name, path } = node.attrs;
-      skills.set(path, { name, path });
+      if (path) skills.set(path, { name, path });
     }
   });
   return [...skills.values()];

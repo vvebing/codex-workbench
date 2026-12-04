@@ -2981,17 +2981,29 @@ test("composer completes slash commands, skills and workspace files", async ({
   await page.keyboard.press("Escape");
   await expect(input(page)).toHaveText("");
   await input(page).fill("请用 $rev");
-  await expect(page.getByRole("option", { name: /\$review/ })).toBeVisible();
+  const skillOption = page.getByRole("option", {
+    name: "$review",
+    exact: true,
+  });
+  await expect(
+    skillOption.getByText("检查代码", { exact: true }),
+  ).toBeVisible();
+  await expect(skillOption).toHaveAccessibleDescription("检查代码");
   await input(page).press("Tab");
   await expect(input(page)).toHaveText("请用 $review ");
+  await expect(
+    input(page).locator("[data-composer-reference=skill]"),
+  ).toHaveAttribute("title", "检查代码");
   await input(page).fill("检查 @app");
-  await expect(page.getByRole("option", { name: /src\/app.ts/ })).toBeVisible();
+  const fileOption = page.getByRole("option", { name: "app.ts", exact: true });
+  await expect(fileOption).toBeVisible();
+  await expect(fileOption).toHaveAttribute("title", /\/demo\/.*\/src\/app.ts$/);
   await expect(page.getByRole("option", { name: /node_modules/ })).toHaveCount(
     0,
   );
   await expect(page.getByRole("option", { name: /app\.log/ })).toHaveCount(0);
   await input(page).press("Enter");
-  await expect(input(page)).toHaveText("检查 @src/app.ts ");
+  await expect(input(page)).toHaveText("检查 app.ts ");
   await expect(
     input(page).locator("[data-composer-reference=file]"),
   ).toHaveAttribute("title", /\/demo\/.*\/src\/app.ts/);
@@ -3160,7 +3172,9 @@ function recordComposerFrames(page: Page) {
 
 async function chooseSkill(page: Page) {
   await input(page).fill("请用 $rev");
-  await expect(page.getByRole("option", { name: /\$review/ })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "$review", exact: true }),
+  ).toBeVisible();
   await input(page).press("Tab");
   await expect(
     input(page).locator("[data-composer-reference=skill]"),
@@ -3194,14 +3208,38 @@ test("rich composer references delete atomically, undo, redo and keep RPC skill 
 
   await chooseSkill(page);
   await input(page).press("Enter");
+  await expect
+    .poll(() => frames.filter((frame) => frame.method === "turn/start").length)
+    .toBe(2);
   await completed(page);
   expect(
     frames.filter((frame) => frame.method === "turn/start").at(-1)?.params
       ?.input,
   ).toEqual([
-    { type: "text", text: "请用 $review ", text_elements: [] },
+    {
+      type: "text",
+      text: "请用 $review ",
+      text_elements: [
+        { byteRange: { start: 7, end: 14 }, placeholder: "$review" },
+      ],
+    },
     { type: "skill", name: "review", path: "/demo/skills/review/SKILL.md" },
   ]);
+  const sent = page.locator('[data-slot="user-message"]').last();
+  await expect(sent).not.toContainText("检查代码");
+  const body = sent.locator('[data-slot="markdown"] p');
+  await expect(body).toHaveText("请用 $review");
+  const skill = body.getByText("$review", { exact: true });
+  await expect(sent.getByText("$review", { exact: true })).toHaveCount(1);
+  await expect(sent.getByText("review", { exact: true })).toHaveCount(0);
+  await expect(async () => {
+    await skill.scrollIntoViewIfNeeded();
+    await skill.blur();
+    await skill.focus();
+    await expect(page.getByRole("tooltip")).toHaveText("检查代码", {
+      timeout: 1_000,
+    });
+  }).toPass({ timeout: 8_000 });
 });
 
 test("rich composer file references survive conversation switches, Delete and selection replacement", async ({
@@ -3210,7 +3248,9 @@ test("rich composer file references survive conversation switches, Delete and se
   const frames = recordComposerFrames(page);
   await openFirst(page);
   await input(page).fill("@app");
-  await expect(page.getByRole("option", { name: /src\/app.ts/ })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "app.ts", exact: true }),
+  ).toBeVisible();
   await input(page).press("Tab");
   const tag = input(page).locator("[data-composer-reference=file]");
   const path = await tag.getAttribute("data-reference-path");
@@ -3244,7 +3284,31 @@ test("rich composer file references survive conversation switches, Delete and se
   await completed(page);
   expect(
     frames.find((frame) => frame.method === "turn/start")?.params?.input,
-  ).toEqual([{ type: "text", text: `${path} `, text_elements: [] }]);
+  ).toEqual([
+    {
+      type: "text",
+      text: `${path} `,
+      text_elements: [
+        {
+          byteRange: { start: 0, end: Buffer.byteLength(path!) },
+          placeholder: "app.ts",
+        },
+      ],
+    },
+  ]);
+
+  const sent = page.locator('[data-slot="user-message"]').last();
+  await expect(
+    sent.getByRole("link", { name: "app.ts", exact: true }),
+  ).toHaveAttribute("title", path!);
+  await expect(sent).not.toContainText(path!);
+  await page.reload();
+  await expect(
+    page
+      .locator('[data-slot="user-message"]')
+      .last()
+      .getByRole("link", { name: "app.ts" }),
+  ).toHaveAttribute("title", path!);
   await chooseSkill(page);
   await input(page).press("ControlOrMeta+a");
   await input(page).press("x");

@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
@@ -62,13 +62,14 @@ async function fixture() {
     glob: "^13.0.6",
     minimatch: "^10.2.5",
   });
+  await add("node_modules/npm-tar-patch", "tar", "8.1.2");
   await add("node_modules/npm-undici-patch", "undici", "6.29.1");
   await add("node_modules/npm-ip-address-patch", "ip-address", "10.7.4");
-  await add("node_modules/glob", "glob", "14.0.3", {
+  await add("node_modules/glob", "glob", "14.0.7", {
     minimatch: "^11.0.2",
     "path-scurry": "^3.0.0",
   });
-  await add("node_modules/minimatch", "minimatch", "11.0.4", {
+  await add("node_modules/minimatch", "minimatch", "11.0.10", {
     "@isaacs/nonrecursive-glob-match": "^1.0.3",
   });
   await add(
@@ -87,6 +88,7 @@ async function fixture() {
   // The source's nearest dependency must win over this incompatible hoisted one.
   await add("node_modules/lru-cache", "lru-cache", "5.1.1");
   for (const [name, version] of [
+    ["tar", "7.5.22"],
     ["undici", "6.28.0"],
     ["ip-address", "10.6.0"],
     ["glob", "13.0.6"],
@@ -103,6 +105,21 @@ async function fixture() {
     `${npmRoot}/node_modules/minimatch/node_modules/obsolete`,
     "obsolete",
     "1.0.0",
+  );
+  const pacoteDir = join(root, npmRoot, "node_modules/pacote/lib");
+  await mkdir(pacoteDir, { recursive: true });
+  await writeFile(
+    join(pacoteDir, "dir.js"),
+    "tar.c(tarCreateOptions(this.package), files)\n",
+  );
+  await writeFile(
+    join(pacoteDir, "fetcher.js"),
+    "#extract (dest, tarball) {\n    const extractor = tar.x({})\n  }\n",
+  );
+  await mkdir(join(root, npmRoot, "lib/utils"), { recursive: true });
+  await writeFile(
+    join(root, npmRoot, "lib/utils/tar.js"),
+    "const stream = tar.t({});\n  stream.end(tarball)\n",
   );
   await add("node_modules/commitizen", "commitizen", "4.3.2", {
     glob: "7.2.3",
@@ -155,14 +172,14 @@ test("release patches install the complete locked graph, update consumers and re
       lock.packages[`${npmRoot}/node_modules/minimatch/node_modules/obsolete`],
       undefined,
     );
-    assert.equal(lock.packages[npmRoot].dependencies.glob, "14.0.3");
+    assert.equal(lock.packages[npmRoot].dependencies.glob, "14.0.7");
     const consumer = JSON.parse(
       await readFile(
         join(f.root, npmRoot, "node_modules/@npmcli/arborist/package.json"),
         "utf8",
       ),
     );
-    assert.equal(consumer.dependencies.minimatch, "11.0.4");
+    assert.equal(consumer.dependencies.minimatch, "11.0.10");
     await assert.rejects(
       readFile(join(f.root, "node_modules/.package-lock.json")),
       { code: "ENOENT" },
@@ -311,10 +328,14 @@ test("the patched bundled npm packs the intended files without publishing", asyn
     await writeFile(join(root, "README.md"), "Release tools smoke test.\n");
     await writeFile(join(root, "lib/index.js"), "module.exports = {};\n");
     await writeFile(join(root, "lib/excluded.txt"), "excluded\n");
+    const requireFromRelease = createRequire(
+      createRequire(import.meta.url).resolve("@semantic-release/npm"),
+    );
+    const npmPackage = requireFromRelease.resolve("npm/package.json");
     const result = spawnSync(
       process.execPath,
       [
-        resolve(npmRoot, "bin/npm-cli.js"),
+        join(dirname(npmPackage), "bin/npm-cli.js"),
         "pack",
         "--dry-run",
         "--ignore-scripts",

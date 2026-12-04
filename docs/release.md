@@ -36,7 +36,7 @@ npm run patch:release-tools
 npm run check:release-tools
 ```
 
-普通依赖通过 overrides 固定 `glob 14.0.3` 和 `minimatch 11.0.4`，修复 GHSA-3g3m-2fjr-6pw4 与 GHSA-g3hv-75wg-m249。发布工具内置 npm 自带依赖，普通 overrides 无法替换 tarball 内的捆绑代码。
+普通依赖通过 overrides 固定 `glob 14.0.7` 和 `minimatch 11.0.10`，修复 GHSA-3g3m-2fjr-6pw4 与 GHSA-g3hv-75wg-m249。发布工具内置 npm 自带依赖，普通 overrides 无法替换 tarball 内的捆绑代码。
 
 补丁脚本使用锁定的官方包来源，包括 `undici`、`ip-address` 别名及上述 override 包，替换内置副本和完整运行时依赖图。逐文件核验 SHA-256 后，同步实际消费者的依赖声明及锁文件，清除旧安装缓存。Commitizen 4.3.2 的 glob 默认导入另作兼容适配，保留原配置查找和提交向导。
 

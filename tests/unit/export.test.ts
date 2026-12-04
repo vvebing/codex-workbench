@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Item } from "../../src/features/conversation/Timeline";
@@ -14,6 +14,10 @@ import {
 import type { Thread } from "../../src/generated/v2/Thread";
 import type { Turn } from "../../src/generated/v2/Turn";
 import type { ThreadItem } from "../../src/generated/v2/ThreadItem";
+vi.mock("../../src/features/conversation/PromptSkill", () => ({
+  PromptSkill: ({ name }: { name: string }) => `$${name}`,
+}));
+
 const agent = (
   text: string,
   phase: "final_answer" | "commentary" | null,
@@ -82,6 +86,27 @@ it("exports all user and assistant messages in order with Markdown intact", () =
   expect(markdown).toContain("```ts\nconst x = 1;\n```");
   expect(markdown).not.toContain("内部思考");
 });
+it.each(["请用 $review 检查", ""])(
+  "renders legacy skill metadata without a duplicate footer for %j",
+  (text) => {
+    const rendered = renderToStaticMarkup(
+      createElement(Item, {
+        item: {
+          type: "userMessage",
+          id: "historical-skill",
+          clientId: null,
+          content: [
+            { type: "text", text, text_elements: [] },
+            { type: "skill", name: "review", path: "/skills/review/SKILL.md" },
+          ],
+        },
+      }),
+    );
+    expect(rendered.match(/review/g)).toHaveLength(1);
+    expect(rendered).toContain(text || "$review");
+  },
+);
+
 it("copies the latest completed final answer without commentary or partial streaming", () => {
   const history = thread([
     turn([agent("旧总结", "final_answer")]),

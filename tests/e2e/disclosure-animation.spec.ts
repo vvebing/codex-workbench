@@ -1883,11 +1883,7 @@ test("layout clamping at animation completion never exits bottom following", asy
       await frame();
       Object.assign(window, { bottomButtonFlashed: false });
       const observer = new MutationObserver(() => {
-        if (
-          [...document.querySelectorAll("button")].some((button) =>
-            button.textContent?.includes("回到底部"),
-          )
-        )
+        if (document.querySelector('[data-slot="conversation-jump-bottom"]'))
           Object.assign(window, { bottomButtonFlashed: true });
       });
       observer.observe(document.body, { childList: true, subtree: true });

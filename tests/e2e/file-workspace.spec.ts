@@ -1849,7 +1849,7 @@ test("project files upload via directory drop and drag references into composer"
     .dispatchEvent("drop", { dataTransfer: fileTransfer });
   await expect(
     composer.locator('[data-composer-reference="file"]'),
-  ).toContainText("src/dropped.txt");
+  ).toHaveAttribute("data-reference-name", "src/dropped.txt");
   expect(
     server.requestLog.filter((entry) => entry.method === "fs/writeFile"),
   ).toHaveLength(1);

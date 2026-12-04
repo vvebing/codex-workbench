@@ -13,7 +13,7 @@ export const ReferenceNode = Node.create({
   selectable: true,
   addAttributes() {
     return Object.fromEntries(
-      ["kind", "label", "value", "name", "path"].map((name) => [
+      ["kind", "label", "value", "name", "path", "description"].map((name) => [
         name,
         {
           default: "",
@@ -41,10 +41,16 @@ export const ReferenceNode = Node.create({
             ? t("{{value0}} · ⌘ / Ctrl 点击打开文件", {
                 value0: node.attrs.path,
               })
-            : node.attrs.path,
+            : node.attrs.kind === "skill"
+              ? node.attrs.description || undefined
+              : node.attrs.path,
         contenteditable: "false",
       },
-      `${node.attrs.kind === "skill" ? "$" : "@"}${node.attrs.label}`,
+      node.attrs.kind === "skill"
+        ? "$" + node.attrs.label
+        : node.attrs.kind === "app"
+          ? "@" + node.attrs.label
+          : node.attrs.label,
     ];
   },
   renderText({ node }) {

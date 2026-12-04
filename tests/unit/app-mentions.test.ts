@@ -64,7 +64,10 @@ test("inserting an app preserves structured references, skills and images and se
     {
       type: "text",
       text: "请用 $review\n/a.ts\n@app://connector_test ",
-      text_elements: [],
+      text_elements: [
+        { byteRange: { start: 7, end: 14 }, placeholder: "$review" },
+        { byteRange: { start: 15, end: 20 }, placeholder: "a.ts" },
+      ],
     },
     { type: "skill", name: "review", path: "/skill/review" },
     { type: "mention", name: "测试应用", path: "app://connector_test" },

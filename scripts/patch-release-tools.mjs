@@ -10,10 +10,11 @@ const root = resolve(import.meta.dirname, "..");
 const lockPath = join(root, "package-lock.json");
 const lock = JSON.parse(await readFile(lockPath, "utf8"));
 const patches = [
+  { name: "tar", source: "npm-tar-patch", version: "8.1.2" },
   { name: "undici", source: "npm-undici-patch", version: "6.29.1" },
   { name: "ip-address", source: "npm-ip-address-patch", version: "10.7.4" },
-  { name: "glob", source: "glob", version: "14.0.3" },
-  { name: "minimatch", source: "minimatch", version: "11.0.4" },
+  { name: "glob", source: "glob", version: "14.0.7" },
+  { name: "minimatch", source: "minimatch", version: "11.0.10" },
 ];
 const verifyOnly = process.argv.includes("--check");
 const npmRoots = Object.keys(lock.packages).filter(
@@ -160,7 +161,7 @@ for (const npmRoot of npmRoots) {
       )
     )
       continue;
-    const names = ["glob", "minimatch"].filter(
+    const names = ["glob", "minimatch", "tar"].filter(
       (name) => metadata.dependencies?.[name],
     );
     if (!names.length) continue;
@@ -182,6 +183,54 @@ for (const npmRoot of npmRoots) {
       }
     }
     if (!verifyOnly) await writeFile(file, `${JSON.stringify(pkg, null, 2)}\n`);
+  }
+}
+
+// npm pack and publish use tar to create and list local archives.
+for (const npmRoot of npmRoots) {
+  for (const [path, original, replacement] of [
+    [
+      "node_modules/pacote/lib/dir.js",
+      "tar.c(tarCreateOptions(this.package), files)",
+      "require('node:stream').Readable.fromWeb(tar.c(tarCreateOptions(this.package), files))",
+    ],
+    [
+      "node_modules/pacote/lib/fetcher.js",
+      /#extract \(dest, tarball\) \{\n {4}const extractor = tar\.x\([\s\S]*?\n {2}\}/,
+      `#extract (dest, tarball) {
+    return tar.extract({ ...this.#tarxOptions({ cwd: dest }), input: tarball }).then(() => ({
+      resolved: this.resolved,
+      integrity: this.integrity && String(this.integrity),
+      from: this.from,
+    }))
+  }`,
+    ],
+    [
+      "lib/utils/tar.js",
+      "const stream = tar.t({",
+      "await tar.list({ input: tarball,",
+    ],
+  ]) {
+    const file = join(root, npmRoot, path);
+    const source = await readFile(file, "utf8");
+    if (!source.includes(replacement)) {
+      assert(
+        !verifyOnly &&
+          (typeof original === "string"
+            ? source.includes(original)
+            : original.test(source)),
+        `Re-evaluate tar compatibility in ${path}`,
+      );
+      await writeFile(
+        file,
+        source
+          .replace(original, replacement)
+          .replace(
+            path === "lib/utils/tar.js" ? "  stream.end(tarball)\n" : /$^/,
+            "",
+          ),
+      );
+    }
   }
 }
 

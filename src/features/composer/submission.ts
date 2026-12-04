@@ -1,6 +1,7 @@
 import { t } from "../../lib/i18n";
 import { LocalMessagesStore } from "./local-messages";
 import { documentApps } from "./editor-document";
+import { documentTextElements } from "./message-references";
 import type { TurnStartParams } from "../../generated/v2/TurnStartParams";
 import type { UserInput } from "../../generated/v2/UserInput";
 import { Store } from "../../lib/store";
@@ -18,7 +19,13 @@ export type SendOptions = Omit<Partial<TurnStartParams>, "threadId" | "input">;
 export function draftInput(draft: Draft): UserInput[] {
   return [
     ...(draft.text.trim()
-      ? [{ type: "text" as const, text: draft.text, text_elements: [] }]
+      ? [
+          {
+            type: "text" as const,
+            text: draft.text,
+            text_elements: documentTextElements(draft.document, draft.text),
+          },
+        ]
       : []),
     ...(draft.skills ?? []).map((skill) => ({
       type: "skill" as const,

@@ -24,7 +24,13 @@ import { LocalMessageImage } from "./MessageImage";
 import { ConversationImage } from "../../components/ImagePreview";
 import { FileLinkProvider } from "../files/FileLinkContext";
 import { useAutoCollapseProcess } from "../settings/conversation-preferences";
-import { Button, ErrorNotice, Modal, ScrollArea } from "../../components/ui";
+import {
+  Button,
+  ErrorNotice,
+  IconButton,
+  Modal,
+  ScrollArea,
+} from "../../components/ui";
 import {
   Fragment,
   useSyncExternalStore,
@@ -59,7 +65,10 @@ import type { Thread } from "../../generated/v2/Thread";
 import type { Turn } from "../../generated/v2/Turn";
 import type { ThreadItem } from "../../generated/v2/ThreadItem";
 import { TurnResults } from "./TurnResults";
+import { TurnProgress } from "./TurnProgress";
 import { Markdown } from "./Markdown";
+import { PromptSkill } from "./PromptSkill";
+import { preparePromptReferences } from "./prompt-references";
 import {
   automaticallyExpandOperation,
   executionSegments,
@@ -958,7 +967,16 @@ export const Item = memo(function Item({
       </article>
     );
   }
-  if (item.type === "userMessage")
+  if (item.type === "userMessage") {
+    const skills = item.content.filter((part) => part.type === "skill");
+    const content = item.content.filter((part) => part.type !== "skill");
+    const showSkillOnlyPrompt =
+      skills.length > 0 &&
+      !content.some((part) => part.type === "text" && part.text.trim());
+    const preview = [
+      ...(showSkillOnlyPrompt ? skills.map((skill) => `$${skill.name}`) : []),
+      ...content.map((part) => (part.type === "text" ? part.text : t("附件"))),
+    ].join("\n");
     return (
       <article
         tabIndex={-1}
@@ -973,20 +991,37 @@ export const Item = memo(function Item({
           {t("你的消息")}
         </div>
         {action}
-        <CollapsiblePrompt
-          preview={item.content
-            .map((part) => (part.type === "text" ? part.text : t("附件")))
-            .join("\n")}
-        >
-          {item.content.map((part, index) =>
+        <CollapsiblePrompt preview={preview}>
+          {showSkillOnlyPrompt && (
+            <div className="markdown-content">
+              <p>
+                {skills.map((skill, index) => (
+                  <Fragment key={skill.path}>
+                    {index > 0 && " "}
+                    <PromptSkill name={skill.name} path={skill.path} />
+                  </Fragment>
+                ))}
+              </p>
+            </div>
+          )}
+          {content.map((part, index) =>
             part.type === "text" ? (
-              <Markdown key={index} text={part.text} preserveLineBreaks />
+              <Markdown
+                key={index}
+                text={part.text}
+                promptReferences={
+                  part.text_elements?.length
+                    ? preparePromptReferences(part, skills)
+                    : undefined
+                }
+                preserveLineBreaks
+              />
             ) : part.type === "image" && "url" in part ? (
               <ConversationImage
                 key={index}
                 src={part.url}
                 name={t("对话附件 {{value0}}", {
-                  value0: item.content
+                  value0: content
                     .slice(0, index + 1)
                     .filter(
                       (input) =>
@@ -1005,7 +1040,7 @@ export const Item = memo(function Item({
                 className="text-control text-muted [overflow-wrap:anywhere]"
                 key={index}
               >
-                {part.type === "skill" || part.type === "mention"
+                {part.type === "mention"
                   ? part.name
                   : "path" in part
                     ? part.path
@@ -1017,6 +1052,7 @@ export const Item = memo(function Item({
         {delivery}
       </article>
     );
+  }
   return <ToolItem item={item} />;
 });
 export function Timeline(props: TimelineProps) {
@@ -1082,13 +1118,14 @@ function TimelineContent({
     if (!loading && thread?.id) initialPresentation.current = false;
   }, [loading, thread?.id]);
   const following = useRef(true);
+  const syncLayout = useRef<(() => void) | null>(null);
   const lastScrollTop = useRef(0);
   const synchronizedScroll = useRef<number | null>(null);
   const readingIntentUntil = useRef(0);
   const touchY = useRef<number | null>(null);
   const draggingScrollbar = useRef(false);
   const anchor = useRef<{ element: Element; offset: number }[]>([]);
-  const [away, setAway] = useState(false);
+  const [showReturn, setShowReturn] = useState(false);
   const rollbackLock = useRef(false);
   const [rollbackTarget, setRollbackTarget] = useState<{
     turnId: string;
@@ -1128,7 +1165,6 @@ function TimelineContent({
     following.current = saved?.following ?? true;
     readingIntentUntil.current = 0;
     anchor.current = [];
-    setAway(!following.current);
     if (el) {
       if (following.current) el.scrollTop = el.scrollHeight;
       else {
@@ -1151,6 +1187,7 @@ function TimelineContent({
         captureAnchor(el);
       }
       lastScrollTop.current = el.scrollTop;
+      updateReturnControl(el);
     }
     return () => {
       if (!el || !entry) return;
@@ -1181,7 +1218,12 @@ function TimelineContent({
     if (!el || el.scrollHeight - el.clientHeight <= 5) return;
     following.current = false;
     anchor.current = [];
-    setAway(true);
+  }
+  function updateReturnControl(el: HTMLDivElement) {
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowReturn(
+      !following.current && gap > Math.min(96, el.clientHeight / 4),
+    );
   }
   function nestedConsumesUp(target: EventTarget, outer: Element) {
     let nested = (target as Element).closest<HTMLElement>(
@@ -1229,7 +1271,7 @@ function TimelineContent({
     const candidates = nearby.flatMap((turn) =>
       Array.from(
         turn.querySelectorAll<HTMLElement>(
-          "article, [data-slot=execution-summary] > summary:not([hidden]), [data-slot=conversation-tool], [data-slot=turn-process-divider]",
+          "article, [data-slot=execution-summary] > summary:not([hidden]), [data-slot=conversation-tool], [data-slot=turn-process-divider], [data-slot=conversation-turn-footer]",
         ),
       ),
     );
@@ -1279,13 +1321,11 @@ function TimelineContent({
         following.current = true;
         readingIntentUntil.current = 0;
         anchor.current = [];
-        setAway(false);
       }
       // Only input can pause following. Layout clamping can move scrollTop up too.
       if (following.current && hasReadingScroll(el)) {
         following.current = false;
         captureAnchor(el);
-        setAway(true);
       }
       if (following.current) {
         el.scrollTop = el.scrollHeight;
@@ -1306,7 +1346,9 @@ function TimelineContent({
           lastScrollTop.current = el.scrollTop;
         }
       }
+      updateReturnControl(el);
     };
+    syncLayout.current = synchronize;
     // ResizeObserver runs before paint; pin the bottom in this frame, not the next.
     const observer = new ResizeObserver(synchronize);
     const body = el.firstElementChild;
@@ -1320,11 +1362,16 @@ function TimelineContent({
     }
     synchronize();
     return () => {
+      syncLayout.current = null;
       el.removeEventListener(BEFORE_EXECUTION_LAYOUT, capturePendingScroll);
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
   }, [thread?.id, loading]);
+  useLayoutEffect(() => {
+    // A delayed item can move an anchor without changing the total height.
+    if (!following.current && anchor.current.length) syncLayout.current?.();
+  }, [thread?.turns]);
   return (
     <div
       data-slot="conversation-timeline-shell"
@@ -1367,6 +1414,7 @@ function TimelineContent({
           // anchoring can otherwise turn a content collapse into an upward
           // scroll that is mistaken for navigation away from the bottom.
           style: { overflowAnchor: "none" },
+          tabIndex: 0,
           onWheel: (event) => {
             if (
               event.defaultPrevented ||
@@ -1431,7 +1479,7 @@ function TimelineContent({
               // Capture before an immediate disclosure change can alter the layout.
               captureAnchor(el);
             } else if (following.current) anchor.current = [];
-            setAway(!following.current);
+            updateReturnControl(el);
           },
         }}
         data-slot="conversation-timeline"
@@ -1678,6 +1726,29 @@ function TimelineContent({
           </div>
         </div>
       </ScrollArea>
+      {showReturn && !loading && (
+        <div className="relative h-0 shrink-0">
+          <IconButton
+            data-slot="conversation-jump-bottom"
+            label={t("回到底部")}
+            className="absolute right-3 bottom-2 z-10 bg-elevated ring-1 ring-border"
+            onClick={(event) => {
+              following.current = true;
+              readingIntentUntil.current = 0;
+              anchor.current = [];
+              setShowReturn(false);
+              const el = viewport.current;
+              if (el) {
+                el.scrollTop = el.scrollHeight;
+                lastScrollTop.current = el.scrollTop;
+                if (event.detail === 0) el.focus({ preventScroll: true });
+              }
+            }}
+          >
+            <ArrowDown size={16} aria-hidden="true" />
+          </IconButton>
+        </div>
+      )}
       <Modal
         open={rollbackTarget !== null}
         onOpenChange={(open) => {
@@ -1713,25 +1784,6 @@ function TimelineContent({
         </div>
       </Modal>
       {!loading && thread && <AsyncQuestionPanel thread={thread} />}
-      {away && (
-        <Button
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 shadow-md"
-          onClick={() => {
-            following.current = true;
-            readingIntentUntil.current = 0;
-            anchor.current = [];
-            setAway(false);
-            const el = viewport.current;
-            if (el) {
-              el.scrollTop = el.scrollHeight;
-              lastScrollTop.current = el.scrollTop;
-            }
-          }}
-        >
-          <ArrowDown size={14} />
-          {t("回到底部")}
-        </Button>
-      )}
     </div>
   );
 }
@@ -1782,6 +1834,10 @@ function TurnFooter({
 }) {
   useTranslation();
   const status = turnStatusLabel(thread, turn, confirmed);
+  const [planExpanded, setPlanExpanded] = useReadingChoice(
+    `plan:${turn.id}`,
+    false,
+  );
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const refresh = () => setNow(Date.now());
@@ -1803,22 +1859,33 @@ function TurnFooter({
       data-slot="conversation-turn-footer"
       className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted"
     >
-      <span>
-        {status.replace("…", "")}
-        {timing && ` · ${timing}`}
-        {completed && (
-          <>
-            {" "}
-            ·{" "}
-            <time
-              dateTime={completed.toISOString()}
-              title={completed.toLocaleString(getLocale())}
-            >
-              {formatCompletionTime(completed, now)}
-            </time>
-          </>
-        )}
-      </span>
+      {turn.status === "inProgress" ? (
+        <TurnProgress
+          threadId={thread.id}
+          turnId={turn.id}
+          status={status.replace("…", "")}
+          timing={timing}
+          expanded={planExpanded}
+          onToggle={() => setPlanExpanded((open) => !open)}
+        />
+      ) : (
+        <span>
+          {status.replace("…", "")}
+          {timing && ` · ${timing}`}
+          {completed && (
+            <>
+              {" "}
+              ·{" "}
+              <time
+                dateTime={completed.toISOString()}
+                title={completed.toLocaleString(getLocale())}
+              >
+                {formatCompletionTime(completed, now)}
+              </time>
+            </>
+          )}
+        </span>
+      )}
       {turn.status !== "inProgress" &&
         (() => {
           const answer = [...turn.items]

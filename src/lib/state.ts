@@ -105,6 +105,26 @@ function mergeAgentModeration(
   if (incoming?.display != null) return incoming;
   return old?.display != null ? old : (incoming ?? old ?? null);
 }
+function placeDelayedCommentary(items: ThreadItem[], index: number) {
+  const item = items[index];
+  if (item.type !== "agentMessage" || item.phase !== "commentary") return;
+  const started = item.startedAtMs;
+  if (!validItemTime(started)) return;
+  // Compare recorded starts, not the arrival time of the notification.
+  const firstOperation = items[0]?.type === "userMessage" ? 1 : 0;
+  const before = items.findIndex(
+    (candidate, position) =>
+      position >= firstOperation &&
+      position < index &&
+      validItemTime(candidate.startedAtMs) &&
+      candidate.startedAtMs > started,
+  );
+  if (before >= 0) {
+    items.splice(index, 1);
+    items.splice(before, 0, item);
+  }
+}
+
 function mergeItems(
   current: ThreadItem[],
   incoming: ThreadItem[],
@@ -132,6 +152,7 @@ function mergeItems(
       result[index] = {
         ...item,
         text: old.text.startsWith(item.text) ? old.text : item.text,
+        phase: item.phase ?? old.phase,
         moderation: mergeAgentModeration(old.moderation, item.moderation),
       };
     } else if (old.type === "plan" && item.type === "plan") {
@@ -182,6 +203,11 @@ function mergeItems(
       result[index] = { ...result[index], startedAtMs: old.startedAtMs };
     if (validItemTime(old.completedAtMs) && item.completedAtMs == null)
       result[index] = { ...result[index], completedAtMs: old.completedAtMs };
+  }
+  if (history) {
+    // A partial history response may omit commentary already observed live.
+    for (let index = incoming.length; index < result.length; index++)
+      placeDelayedCommentary(result, index);
   }
   return result;
 }
@@ -322,9 +348,16 @@ function updateItem(
   return updateTurn(state, threadId, turnId, (turn) => {
     const items = [...turn.items];
     const index = items.findIndex((item) => item.id === itemId);
-    const item = update(index < 0 ? undefined : items[index]);
+    const previous = items[index];
+    const item = update(previous);
     if (index < 0) items.push(item);
     else items[index] = item;
+    if (
+      previous?.type !== "agentMessage" ||
+      previous.phase !== "commentary" ||
+      previous.startedAtMs !== item.startedAtMs
+    )
+      placeDelayedCommentary(items, index < 0 ? items.length - 1 : index);
     return { ...turn, items };
   });
 }
@@ -526,7 +559,16 @@ export function reduceNotification(
     }
     case "item/started":
     case "item/completed": {
-      const { threadId, turnId, item } = event.params;
+      const { threadId, turnId } = event.params;
+      let { item } = event.params;
+      if (
+        event.method === "item/started" &&
+        item.type === "agentMessage" &&
+        item.phase === "commentary" &&
+        item.startedAtMs == null &&
+        event.params.startedAtMs > 0
+      )
+        item = { ...item, startedAtMs: event.params.startedAtMs };
       return updateItem(state, threadId, turnId, item.id, (old) =>
         event.method === "item/completed" || !old
           ? {

@@ -4,15 +4,18 @@ import type { JSONContent } from "@tiptap/core";
 import type { Draft } from "./drafts";
 import { textDocument } from "./editor-document";
 import { hasSkillToken } from "./completion-token";
+import { messageReferenceParts } from "./message-references";
 
 /** Rebuild editable text, references and browser-readable images from a sent message. */
 export function restoredMessage(
   content: UserInput[],
 ): Omit<Draft, "revision"> & { unavailableAttachments: boolean } {
-  let text = content
-    .filter((part) => part.type === "text")
-    .map((part) => part.text)
-    .join("\n\n");
+  const inputs = content.filter((part) => part.type === "text");
+  let text = inputs.map((part) => part.text).join("\n\n");
+  const messageParts = inputs.flatMap((part, index) => [
+    ...(index ? [{ text: "\n\n", reference: undefined }] : []),
+    ...messageReferenceParts(part, content),
+  ]);
   const skills = content
     .filter((part) => part.type === "skill")
     .map(({ name, path }) => ({ name, path }));
@@ -24,8 +27,13 @@ export function restoredMessage(
       part.type === "skill"
         ? !hasSkillToken(text, part.name)
         : !text.includes(token)
-    )
-      text += `${text ? "\n\n" : ""}${token}`;
+    ) {
+      const addition = `${text ? "\n\n" : ""}${token}`;
+      text += addition;
+      messageParts.push({ text: addition });
+    }
+    if (messageParts.some(({ reference }) => reference?.value === token))
+      continue;
     references.set(token, {
       type: "reference",
       attrs: {
@@ -42,26 +50,33 @@ export function restoredMessage(
       },
     });
   }
-  const document = textDocument(text);
-  if (references.size) {
-    const escape = (value: string) =>
-      value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = new RegExp(
-      `(${[...references.keys()]
-        .sort((a, b) => b.length - a.length)
-        .map(escape)
-        .join("|")})`,
-      "g",
-    );
-    for (const paragraph of document.content || []) {
-      paragraph.content = (paragraph.content || []).flatMap((node) =>
-        (node.text || "")
-          .split(pattern)
-          .filter(Boolean)
-          .map(
-            (value) => references.get(value) || { type: "text", text: value },
-          ),
-      );
+  const pattern = references.size
+    ? new RegExp(
+        "(" +
+          [...references.keys()]
+            .sort((a, b) => b.length - a.length)
+            .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+            .join("|") +
+          ")",
+        "g",
+      )
+    : undefined;
+  const document = textDocument("");
+  const paragraphs = document.content!;
+  for (const { text: value, reference } of messageParts) {
+    if (reference) {
+      (paragraphs.at(-1)!.content ??= []).push({
+        type: "reference",
+        attrs: reference,
+      });
+      continue;
+    }
+    for (const [index, line] of value.split("\n").entries()) {
+      if (index) paragraphs.push({ type: "paragraph" });
+      const nodes = (pattern ? line.split(pattern) : [line])
+        .filter(Boolean)
+        .map((part) => references.get(part) ?? { type: "text", text: part });
+      if (nodes.length) (paragraphs.at(-1)!.content ??= []).push(...nodes);
     }
   }
   const images = content.flatMap((part, index) =>

@@ -1,4 +1,9 @@
 import { defineConfig } from "@playwright/test";
+const port = Number(process.env.E2E_PORT ?? 5181);
+if (!Number.isInteger(port) || port < 1 || port > 65535)
+  throw new Error("E2E_PORT must be an integer between 1 and 65535");
+const baseURL = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   testDir: "./tests/e2e",
   testMatch: "**/*.spec.ts",
@@ -8,7 +13,7 @@ export default defineConfig({
   expect: { timeout: 8_000 },
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:5181",
+    baseURL,
     // Existing fixtures assert the Chinese interface explicitly.
     locale: "zh-CN",
     trace: "retain-on-failure",
@@ -28,9 +33,9 @@ export default defineConfig({
   webServer: {
     command: process.env.E2E_PRODUCTION
       ? "node tests/fixtures/production-server.mjs"
-      : "npm run dev -- --port 5181",
-    env: { PORT: "5181" },
-    url: "http://127.0.0.1:5181",
+      : `npm run dev -- --port ${port} --strictPort`,
+    env: { PORT: port },
+    url: baseURL,
     reuseExistingServer: false,
     timeout: 90_000,
   },

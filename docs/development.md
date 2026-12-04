@@ -83,7 +83,7 @@ npm run check:protocol
 
 `npm test` 运行单元和集成测试。`npm run check` 还包含仓库、发布工具、发布语义、类型、协议矩阵、lint 和格式检查。
 
-浏览器测试默认使用网页端口 5181 和随机端口的协议替身。首次本机运行先执行 `npx playwright install chromium`。生产测试前先运行 `npm run build`；专用启动器不启动、复用或读取用户真实 app-server。
+本地浏览器测试默认使用网页端口 5181。`npm run ci:e2e` 默认选择可用的网页端口，也可通过 `E2E_PORT` 指定。协议替身使用随机端口。首次本机运行先执行 `npx playwright install chromium`。生产测试前先运行 `npm run build`；专用启动器不启动、复用或读取用户真实 app-server。
 
 按变更选择能验证行为的最小测试集；完整门禁使用 `npm run ci`，再运行 `npm run ci:e2e`。CI 的浏览器测试按用例分为三个 shard，每个 runner 使用一个 worker，容器镜像版本来自锁文件中的 Playwright 版本。
 

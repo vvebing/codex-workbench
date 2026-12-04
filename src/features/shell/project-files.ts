@@ -3,6 +3,7 @@ import { MAX_FILE_BYTES, formatFileSize } from "../files/file-limits";
 import type { JSONContent } from "@tiptap/core";
 import type { DraftsStore } from "../composer/drafts";
 import { textDocument } from "../composer/editor-document";
+import { referenceFileName } from "../composer/message-references";
 
 export const MAX_PREVIEW_BYTES = MAX_FILE_BYTES;
 
@@ -61,7 +62,7 @@ export function referenceProjectFile(
         type: "reference",
         attrs: {
           kind: "file",
-          label: relative,
+          label: referenceFileName(absolute),
           name: relative,
           path: absolute,
           value,

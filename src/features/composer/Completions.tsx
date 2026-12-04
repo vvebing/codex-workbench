@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { CompletionToken } from "./completion-token";
 import type { SkillMetadata } from "../../generated/v2/SkillMetadata";
 import type { SkillsListResponse } from "../../generated/v2/SkillsListResponse";
+import { referenceFileName } from "./message-references";
 import { searchWorkspaceFiles } from "./file-search";
 import { useRuntime } from "../../lib/runtime-context";
 
@@ -134,9 +135,9 @@ export function Completions({
                 files.map((file) => {
                   const path = `${file.root.replace(/[\\/]$/, "")}/${file.path}`;
                   return {
-                    label: file.path,
+                    label: referenceFileName(file.path),
                     path,
-                    description: file.root,
+                    description: path,
                     value: /\s/.test(path) ? JSON.stringify(path) : path,
                   };
                 }),
@@ -161,6 +162,9 @@ export function Completions({
       : connected && result.key === key
         ? result.items
         : [];
+  const labelCounts = new Map<string, number>();
+  for (const item of items)
+    labelCounts.set(item.label, (labelCounts.get(item.label) ?? 0) + 1);
   const serialized = JSON.stringify(items);
   useEffect(() => {
     onItems(JSON.parse(serialized) as Completion[]);
@@ -190,16 +194,28 @@ export function Completions({
             type="button"
             role="option"
             aria-selected={selected === index}
+            aria-label={item.skill ? item.label : undefined}
+            aria-description={
+              token.prefix === "/" ? undefined : item.description
+            }
+            title={token.prefix === "/" ? undefined : item.description}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onSelect(item)}
             className={`flex min-h-10 w-full min-w-0 items-center gap-3 rounded-md max-[550px]:flex-col max-[550px]:items-start max-[550px]:gap-0.5 px-2 py-2 text-left text-xs ${selected === index ? "bg-hover text-foreground" : "text-muted"}`}
           >
-            <span className="min-w-0 max-w-full truncate" title={item.label}>
+            <span
+              className={`min-w-0 truncate ${item.skill ? "max-w-[50%] shrink-0 max-[550px]:max-w-full" : "max-w-full"}`}
+            >
               {item.label}
             </span>
-            <span className="min-w-0 max-w-full truncate text-subtle">
-              {item.description}
-            </span>
+            {((token.prefix !== "@" && item.description) ||
+              (item.path && (labelCounts.get(item.label) ?? 0) > 1)) && (
+              <span
+                className={`min-w-0 max-w-full truncate text-subtle ${item.skill ? "max-[550px]:line-clamp-2 max-[550px]:whitespace-normal" : ""}`}
+              >
+                {item.path ? item.path.split(/[\\/]/).at(-2) : item.description}
+              </span>
+            )}
           </button>
         ))}
         {!items.length && (

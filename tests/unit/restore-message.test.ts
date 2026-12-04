@@ -21,11 +21,41 @@ it("restores text, skill references and images as an editable message", () => {
     ),
   ).toBe(true);
   expect(draftInput(draft)).toEqual([
-    { type: "text", text: draft.text, text_elements: [] },
+    {
+      type: "text",
+      text: draft.text,
+      text_elements: [
+        { byteRange: { start: 7, end: 14 }, placeholder: "$review" },
+      ],
+    },
     { type: "skill", name: "review", path: "/skills/review" },
     { type: "image", url: "data:image/png;base64,image" },
   ]);
 });
+it("round-trips a positioned file reference and leaves its manually typed copy alone", () => {
+  const path = "/tmp/中文 #report.md";
+  const value = JSON.stringify(path);
+  const prefix = "👋\n\n请看 ";
+  const start = Buffer.byteLength(prefix);
+  const input = [
+    {
+      type: "text" as const,
+      text: prefix + value + " 对比 " + value,
+      text_elements: [
+        {
+          byteRange: { start, end: start + Buffer.byteLength(value) },
+          placeholder: "中文 #report.md",
+        },
+      ],
+    },
+  ];
+  const draft = restoredMessage(input);
+  expect(
+    draft.document?.content?.[2].content?.map((node) => node.type),
+  ).toEqual(["text", "reference", "text"]);
+  expect(draftInput({ ...draft, revision: 1 })).toEqual(input);
+});
+
 it("preserves edits and attachments already in the input instead of overwriting them", () => {
   const drafts = new DraftsStore();
   drafts.setText("a", "新的草稿");

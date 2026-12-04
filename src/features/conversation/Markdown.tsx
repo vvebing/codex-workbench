@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { t } from "../../lib/i18n";
 import { promptLineBreaks } from "./prompt-line-breaks";
+import type { preparePromptReferences } from "./prompt-references";
+import { PromptSkill } from "./PromptSkill";
 import { ConversationImage } from "../../components/ImagePreview";
 import { Button, ScrollArea } from "../../components/ui";
 import {
@@ -196,11 +198,13 @@ export const Markdown = memo(function Markdown({
   preserveLineBreaks = false,
   copyCode = true,
   imageComponent,
+  promptReferences,
 }: {
   text: string;
   streaming?: boolean;
   preserveLineBreaks?: boolean;
   copyCode?: boolean;
+  promptReferences?: ReturnType<typeof preparePromptReferences>;
   imageComponent?: ComponentType<ComponentPropsWithoutRef<"img"> & ExtraProps>;
 }) {
   useTranslation();
@@ -213,20 +217,49 @@ export const Markdown = memo(function Markdown({
       pre: CodeBlock,
       a: MarkdownAnchor,
       img: imageComponent ?? MarkdownImage,
+      ...(promptReferences?.references.length && {
+        span: function PromptReference({
+          node,
+          ...props
+        }: ComponentPropsWithoutRef<"span"> & ExtraProps) {
+          const index = node?.properties.dataPromptReference;
+          const reference =
+            typeof index === "number"
+              ? promptReferences.references[index]
+              : undefined;
+          if (!reference) return <span {...props} />;
+          if (reference.kind === "skill")
+            return <PromptSkill name={reference.name} path={reference.path} />;
+          const href = reference.path.replace(/[%#?:]/g, (char, offset) =>
+            char === ":" && offset === 1 ? char : encodeURIComponent(char),
+          );
+          return (
+            <FileAnchor href={href} aria-description={reference.path}>
+              {reference.label}
+            </FileAnchor>
+          );
+        },
+      }),
       table: MarkdownTable,
     }),
-    [imageComponent],
+    [imageComponent, promptReferences],
   );
   return (
     <MarkdownContext.Provider value={value}>
       <div data-slot="markdown" className="markdown-content">
         <ReactMarkdown
           urlTransform={fileLinkUrlTransform}
-          remarkPlugins={preserveLineBreaks ? promptPlugins : standardPlugins}
+          remarkPlugins={
+            promptReferences?.references.length
+              ? [...promptPlugins, promptReferences.plugin]
+              : preserveLineBreaks
+                ? promptPlugins
+                : standardPlugins
+          }
           rehypePlugins={highlightPlugins}
           components={components}
         >
-          {text}
+          {promptReferences?.source ?? text}
         </ReactMarkdown>
       </div>
     </MarkdownContext.Provider>

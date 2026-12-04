@@ -189,6 +189,38 @@ describe("conversation stream state", () => {
     expect(previous.threads.thread.turns[0].status).toBe("inProgress");
   });
 
+  it("puts delayed commentary back in its recorded position before newer updates", () => {
+    const earlier = {
+      ...message("Starting implementation"),
+      phase: "commentary",
+      startedAtMs: 100,
+    } satisfies ThreadItem;
+    const later = {
+      ...earlier,
+      id: "later",
+      text: "Running tests",
+      startedAtMs: 200,
+    };
+    const complete = (item: ThreadItem): RpcNotification => ({
+      method: "item/completed",
+      params: { threadId: "thread", turnId: "turn", item, completedAtMs: 300 },
+    });
+
+    let state = reduceNotification(emptyState(), complete(later));
+    state = reduceNotification(state, delta("Starting"));
+    state = reduceNotification(state, complete(earlier));
+    expect(state.threads.thread.turns[0].items).toEqual([earlier, later]);
+
+    const reconnected = mergeThread(state, thread([turn([later])]));
+    expect(reconnected.threads.thread.turns[0].items).toEqual([earlier, later]);
+
+    const refreshed = mergeThread(
+      emptyState(),
+      thread([turn([earlier, later])]),
+    );
+    expect(refreshed.threads.thread.turns[0].items).toEqual([earlier, later]);
+  });
+
   it("replaces accumulated text with the authoritative completed item", () => {
     let state = reduceNotification(emptyState(), delta("Partial text"));
     state = reduceNotification(state, {

@@ -217,6 +217,7 @@ export const Composer = memo(function Composer({
             value: item.value,
             name: item.skill?.name || item.label,
             path: item.skill?.path || item.path || item.value,
+            description: item.skill ? item.description : undefined,
           }
         : undefined,
     );
@@ -300,12 +301,7 @@ export const Composer = memo(function Composer({
           ) {
             const path = await persist(file);
             if (!isCurrent()) return;
-            referenceProjectFile(
-              runtime.drafts,
-              threadId,
-              `${file.name} · ${Math.ceil(file.size / 1024)} KB`,
-              path,
-            );
+            referenceProjectFile(runtime.drafts, threadId, file.name, path);
             continue;
           }
           if (file.size > 5 * 1024 * 1024)
@@ -387,7 +383,7 @@ export const Composer = memo(function Composer({
       >
         {readOnly ? (
           <>
-            {executing && (
+            {executing && !running && (
               <LoaderCircle
                 size={12}
                 className="animate-spin"
@@ -395,7 +391,7 @@ export const Composer = memo(function Composer({
               />
             )}
             <span>
-              {executing ? t("执行中 · ") : ""}
+              {executing && !running ? t("执行中 · ") : ""}
               {sessions.historySyncError
                 ? t("只读查看 · 同步暂时失败，将自动重试")
                 : t("其他客户端正在使用此会话 · 只读查看")}
@@ -418,7 +414,7 @@ export const Composer = memo(function Composer({
             {localDraft
               ? t("发送第一条消息后创建会话")
               : executing
-                ? t("会话正在执行 · 发送时确认是否可继续")
+                ? t("发送时确认是否可继续")
                 : t("查看历史 · 发送消息后继续会话")}
           </span>
         ) : inputRequest ? (
@@ -430,8 +426,12 @@ export const Composer = memo(function Composer({
           </>
         ) : executing ? (
           <>
-            <span className="inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-success" />
-            {t("Codex 正在执行 ·")}{" "}
+            {!running && (
+              <>
+                <span className="inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-success" />
+                {t("Codex 正在执行 ·")}
+              </>
+            )}
             {defaultSteering
               ? t("Enter 引导 · ⌘/Ctrl+Shift+Enter 排队")
               : t("Enter 排队 · ⌘/Ctrl+Enter 立即引导")}
