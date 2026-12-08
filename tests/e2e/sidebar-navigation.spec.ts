@@ -1287,6 +1287,46 @@ test("virtualizes a 1,000-session history and opens the last session through the
   await expect(page.locator('[data-slot="conversation-turn"]')).toHaveCount(2);
 });
 
+test("shows favorite sessions above the project groups even when they are collapsed", async ({
+  page,
+}) => {
+  const target = await server();
+  await open(page, [target]);
+  const title = "用户问题演示 · 5";
+  const favorite = link(page, title);
+  const project = projects(page).filter({ hasText: "design-system" });
+  const projectsTab = views(page).getByRole("tab", {
+    name: "项目",
+    exact: true,
+  });
+
+  await expect(favorite.locator("..")).toHaveAttribute("aria-level", "2");
+  await (
+    await menu(page, title)
+  )
+    .getByRole("menuitem", { name: "收藏会话", exact: true })
+    .click();
+  await expect(rows(page).first()).toContainText(title);
+  await expect(favorite).toHaveCount(1);
+  await page.getByRole("button", { name: "折叠全部项目", exact: true }).click();
+  await expect(project).toHaveAttribute("aria-expanded", "false");
+  await expect(favorite).toBeInViewport();
+
+  await views(page).getByRole("tab", { name: "最近", exact: true }).click();
+  await expect(rows(page).first()).toContainText(title);
+  await projectsTab.click();
+  await expect(favorite).toBeInViewport();
+  await expect(page.getByText("收藏会话", { exact: true })).toBeVisible();
+  await project.click();
+  await (
+    await menu(page, title)
+  )
+    .getByRole("menuitem", { name: "取消收藏", exact: true })
+    .click();
+  await expect(page.getByText("收藏会话", { exact: true })).toHaveCount(0);
+  await expect(favorite.locator("..")).toHaveAttribute("aria-level", "2");
+});
+
 test("persists local favorites and handles rename, archive and undo through the row menu", async ({
   page,
 }) => {

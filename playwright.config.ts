@@ -34,7 +34,7 @@ export default defineConfig({
     command: process.env.E2E_PRODUCTION
       ? "node tests/fixtures/production-server.mjs"
       : `npm run dev -- --port ${port} --strictPort`,
-    env: { PORT: port },
+    env: { PORT: String(port) },
     url: baseURL,
     reuseExistingServer: false,
     timeout: 90_000,

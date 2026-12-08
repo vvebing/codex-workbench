@@ -221,12 +221,47 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     return status ? `${location} · ${status}` : location;
   };
   const rows: Row[] = [];
+  const topLevelThreads = filtered
+    .filter((item) => preferences.view === "recent" || isThreadPinned(item))
+    .sort(compareThreads);
+  let previousLabel = "";
+  for (const item of topLevelThreads) {
+    const label = isThreadPinned(item)
+      ? t("收藏会话")
+      : recentDateLabel(navigationActivityAt(item.thread) * 1000);
+    if (label !== previousLabel) {
+      rows.push({
+        kind: "label",
+        key: `date:${label}`,
+        label,
+        height: 30,
+        navigable: false,
+      });
+      previousLabel = label;
+    }
+    rows.push({
+      kind: "thread",
+      key: item.key,
+      item,
+      nested: false,
+      height: 54,
+      navigable: true,
+    });
+  }
+  let selectedNeedsExpansion = false;
   if (preferences.view === "projects") {
     for (const project of projects) {
       const children = project.threads.filter((item) =>
         matchesNavigationStatus(item, preferences.status),
       );
       if (!children.length) continue;
+      const sorted = children
+        .filter((item) => !isThreadPinned(item))
+        .sort(compareThreads);
+      if (project.key === selected?.projectKey)
+        selectedNeedsExpansion =
+          sorted.findIndex((item) => item.key === selected.key) >=
+          PROJECT_PREVIEW_SIZE;
       rows.push({
         kind: "project",
         key: project.key,
@@ -238,7 +273,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
       });
       if (!isCollapsed(project)) {
         const expanded = expandedProjects.has(project.key);
-        const sorted = [...children].sort(compareThreads);
         for (const item of expanded
           ? sorted
           : sorted.slice(0, PROJECT_PREVIEW_SIZE))
@@ -263,41 +297,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           });
       }
     }
-  } else {
-    const sorted = [...filtered].sort(compareThreads);
-    let previousLabel = "";
-    for (const item of sorted) {
-      const label = isThreadPinned(item)
-        ? t("收藏会话")
-        : recentDateLabel(navigationActivityAt(item.thread) * 1000);
-      if (label !== previousLabel) {
-        rows.push({
-          kind: "label",
-          key: `date:${label}`,
-          label,
-          height: 30,
-          navigable: false,
-        });
-        previousLabel = label;
-      }
-      rows.push({
-        kind: "thread",
-        key: item.key,
-        item,
-        nested: false,
-        height: 54,
-        navigable: true,
-      });
-    }
   }
-  const selectedNeedsExpansion =
-    !!selected &&
-    [
-      ...(projects.find((project) => project.key === selected.projectKey)
-        ?.threads || []),
-    ]
-      .sort(compareThreads)
-      .findIndex((item) => item.key === selected.key) >= PROJECT_PREVIEW_SIZE;
   const selectedWas = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!selected) return;
